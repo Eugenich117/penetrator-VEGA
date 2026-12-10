@@ -61,9 +61,12 @@ MASS_KG = 120.0                 # полная масса аппарата, кг
 SKIRT_MASS_KG = 6.0             # масса металлической юбки (оболочка), кг — оценка
 FAIRING_HALF_ANGLE_DEG = 10.0   # наплыв вместо уступа Ø170 -> Ø120, полуугол, град (10° -> 141,8 мм,
                                 #  берётся из цилиндра Ø120); None — плоский уступ, как на чертеже
+AFT_DOME_HEIGHT_MM = 154.85     # сферический обтекатель на кормовом торце юбки, высота, мм:
+                                #  154,85 — полусфера (аппарат длиннее на 155 мм); None — плоский торец
+AFT_DOME_MASS_KG = 1.5          # масса обтекателя (тонкая оболочка), кг — оценка
 Y_CM_M = 0.0009                 # поперечное смещение ЦМ, м
 CLP = 0.0                       # демпфирование крена
-BASE_DRAG = True #False       # донное сопротивление в C_A (у прежнего Cx_cone его нет)
+BASE_DRAG = True                # донное сопротивление в C_A (у прежнего Cx_cone его нет)
 CX_MODEL = "smooth"             # модель C_A(M) для "probe_1200"/"custom":
                                 #  "smooth" — формула по углам и площадям профиля (по умолчанию),
                                 #  "legacy" — прежняя формула Cx_cone по элементам
@@ -97,7 +100,8 @@ elif GEOMETRY in ("probe_1200", "custom"):
     if GEOMETRY == "probe_1200":
         GEOM = pg.probe_1200(total_mass=MASS_KG, skirt_mass=SKIRT_MASS_KG,
                              point_masses=POINT_MASSES, base_drag=BASE_DRAG,
-                             cx_model=CX_MODEL, fairing_half_angle_deg=FAIRING_HALF_ANGLE_DEG)
+                             cx_model=CX_MODEL, fairing_half_angle_deg=FAIRING_HALF_ANGLE_DEG,
+                             aft_dome_height_mm=AFT_DOME_HEIGHT_MM, aft_dome_mass=AFT_DOME_MASS_KG)
     else:
         GEOM = pg.ProbeGeometry(CUSTOM_SECTIONS, total_mass=MASS_KG, name="Свой профиль",
                                 point_masses=POINT_MASSES, base_drag=BASE_DRAG,

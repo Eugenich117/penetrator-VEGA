@@ -183,6 +183,42 @@ def cp_element_smooth(M, delta):
     return (1 - w) * cp_slender(M, delta) + w * cp_blunt(M, delta)
 
 
+CORNER_SEP_DEG = 15.0       # излом контура круче — поток срывается на изломе
+SMOOTH_SEP_DEG = 30.0       # на плавной кормовой поверхности срыв при таком наклоне к оси
+                            #  (турбулентный срыв на сфере ≈ 110–120° от точки торможения)
+
+
+def cp_boattail(M, beta):
+    """Сопротивление разрежения на безотрывном сужающемся участке (на площадь проекции).
+    Дозвук — давление почти восстанавливается, 0; сверхзвук — волна разрежения
+    2β/√(M²−1), не больше вакуумного предела 2/(γM²); на M = 0,9…1,2 плавный рост."""
+    vac = 2.0 / (1.3 * M * M) if M > 0 else 0.0
+    if M >= 1.2:
+        return min(2 * beta / m.sqrt(M * M - 1), vac)
+    w = _smooth01((M - 0.9) / 0.3)
+    return w * min(2 * beta / m.sqrt(1.2 ** 2 - 1), 2.0 / (1.3 * 1.44))
+
+
+def spherical_cap(d_base_mm, height_mm, n=24, name="кормовой обтекатель", fill="shell", mass=None):
+    """Сферический сегмент на корме: основание Ø d_base, высота h (h = d/2 — полусфера).
+    Возвращает список участков ОТ КОРМЫ К НОСКУ (вершина сегмента первой) — вставляйте
+    в начало списка профиля. Масса оболочки делится по участкам пропорционально площади."""
+    R = d_base_mm / 2
+    h = height_mm
+    if not 0 < h <= R:
+        raise ValueError("Высота сферического сегмента должна быть в пределах (0, d/2].")
+    rho = (R * R + h * h) / (2 * h)                   # радиус сферы
+    xs = np.linspace(0.0, h, n + 1)                    # от основания (0) к вершине (h)
+    rs = np.sqrt(np.maximum(rho * rho - (rho - h + xs) ** 2, 0.0))
+    rs[0], rs[-1] = R, 0.0
+    areas = [m.pi * (rs[i] + rs[i + 1]) * m.hypot(xs[i + 1] - xs[i], rs[i] - rs[i + 1]) for i in range(n)]
+    secs = []
+    for i in range(n):                                 # i = 0 — у основания
+        mi = None if mass is None else mass * areas[i] / sum(areas)
+        secs.append(Section(xs[i + 1] - xs[i], 2 * rs[i + 1], 2 * rs[i], name=name, fill=fill, mass=mi))
+    return secs[::-1]                                  # от кормы к носку
+
+
 def cf_skin(M):
     cf = 0.074 / 1e6 ** 0.2
     return cf if M <= 1.0 else cf * (1.0 + 0.144 * M * M) ** -0.65
@@ -249,10 +285,44 @@ class ProbeGeometry:
                 f.append((xa, ra, rb, True))               # передний уступ
             elif rb < ra:
                 f.append((xa, rb, ra, False))              # задний уступ (донный)
-        xl, rl = self.segs[-1][1], self.segs[-1][3]
-        if rl > 0:
-            f.append((xl, 0.0, rl, False))                 # кормовой торец
         self.faces = f
+        self._afterbody()
+
+    def _afterbody(self):
+        """
+        Кормовая часть: сужающиеся к корме участки в конце профиля (кормовой конус,
+        сферический обтекатель). Поток идёт по ним, пока не сорвётся:
+          * на изломе контура с поворотом больше CORNER_SEP_DEG — срыв сразу на изломе;
+          * на плавной поверхности — там, где наклон к оси превысит SMOOTH_SEP_DEG.
+        Донное сопротивление считается на площади сечения в точке срыва π r_срыва²,
+        безотрывная часть даёт только сопротивление разрежения на сверхзвуке (cp_boattail).
+        Без сужающихся участков всё как раньше: дно — весь кормовой торец.
+        """
+        k = len(self.segs)
+        while k > 0 and self.segs[k - 1][3] < self.segs[k - 1][2]:
+            k -= 1                                          # segs[k:] — сужающийся хвост
+        tail = self.segs[k:]
+        slope_prev = (m.atan((self.segs[k - 1][3] - self.segs[k - 1][2]) /
+                             (self.segs[k - 1][1] - self.segs[k - 1][0])) if k > 0 else 0.0)
+        self.boattail = []                                  # (β, ΔA, x) безотрывных участков
+        x_sep, r_sep = self.segs[-1][1], self.segs[-1][3]  # по умолчанию — до конца
+        sep_found = False
+        for x0, x1, r0, r1, _ in tail:
+            beta = m.atan((r0 - r1) / (x1 - x0))            # наклон внутрь, > 0
+            turn = slope_prev + beta                        # поворот контура на стыке
+            if turn > m.radians(CORNER_SEP_DEG) * (1 + 1e-9) and not self.boattail:
+                x_sep, r_sep, sep_found = x0, r0, True      # острый излом -> срыв сразу
+                break
+            if beta > m.radians(SMOOTH_SEP_DEG):
+                x_sep, r_sep, sep_found = x0, r0, True
+                break
+            self.boattail.append((beta, m.pi * (r0 * r0 - r1 * r1), 0.5 * (x0 + x1)))
+            slope_prev = -beta
+        if not tail:
+            x_sep, r_sep = self.segs[-1][1], self.segs[-1][3]
+        self.x_sep, self.r_sep = x_sep, r_sep
+        if r_sep > 0:
+            self.faces.append((x_sep, 0.0, r_sep, False))   # дно (торец или зона срыва)
 
     # --- масса и инерция -------------------------------------------------------
     def _slices(self, seg):
@@ -328,6 +398,9 @@ class ProbeGeometry:
         self.x_st = self.x_cp - self.x_cm
         self.cmq = -2 * sum(e[4] * ((e[3] - self.x_cm) / self.d_ref) ** 2 for e in self.elements)
         self.base_area = sum(m.pi * (ro * ro - ri * ri) for _, ri, ro, fwd in self.faces if not fwd)
+        # трение — только там, где поток не сорвался (за точкой срыва — застойная зона)
+        self.friction_area = sum(m.pi * (r0 + r1) * m.hypot(x1 - x0, r1 - r0)
+                                 for x0, x1, r0, r1, _ in self.segs if x1 <= self.x_sep + 1e-12)
 
     # --- осевая сила -----------------------------------------------------------
     def _cp(self, M, delta):
@@ -339,7 +412,8 @@ class ProbeGeometry:
             Mt, Ct = self._table
             return float(np.interp(M, Mt, Ct))
         c = sum(self._cp(M, d) * dA for _, d, dA, _, _ in self.elements) / self.S_ref
-        c += cf_skin(M) * self.wetted_area / self.S_ref
+        c += cf_skin(M) * self.friction_area / self.S_ref
+        c += sum(cp_boattail(M, b) * dA for b, dA, _ in self.boattail) / self.S_ref
         if self.base_drag:
             c += cp_base(M) * self.base_area / self.S_ref
         return c
@@ -348,7 +422,9 @@ class ProbeGeometry:
         if self.cx_model == "table":
             return {"таблица": self.cx(M)}
         p = {e[0] or "элемент": self._cp(M, e[1]) * e[2] / self.S_ref for e in self.elements}
-        p["трение"] = cf_skin(M) * self.wetted_area / self.S_ref
+        p["трение"] = cf_skin(M) * self.friction_area / self.S_ref
+        if self.boattail:
+            p["корма"] = sum(cp_boattail(M, b) * dA for b, dA, _ in self.boattail) / self.S_ref
         p["дно"] = cp_base(M) * self.base_area / self.S_ref if self.base_drag else 0.0
         return p
 
@@ -369,9 +445,19 @@ class ProbeGeometry:
         print(f"Геометрия «{self.name}»: L = {self.length * 1000:.1f} мм, d_ref = {self.d_ref * 1000:.1f} мм, "
               f"S_ref = {self.S_ref:.5f} м², V = {self.volume * 1e3:.2f} л, S_бок = {self.wetted_area:.4f} м²")
         print("  участки от носка:   x, мм          D, мм          масса, кг  заполнение")
+        rows = []                                  # подряд идущие участки с одним именем — одной строкой
         for (x0, x1, r0, r1, s), ms in zip(self.segs, self.seg_mass):
-            print(f"    {s.name:14s} {x0 * 1000:6.1f}–{x1 * 1000:6.1f}   {r0 * 2000:6.1f} → {r1 * 2000:6.1f}"
-                  f"   {ms:8.2f}   {s.fill}")
+            if rows and rows[-1][0] == s.name and s.name:
+                n_, a, _, ra, _, mm, f_ = rows[-1]
+                rows[-1] = (n_, a, x1, ra, r1, mm + ms, f_)
+            else:
+                rows.append((s.name, x0, x1, r0, r1, ms, s.fill))
+        for name, x0, x1, r0, r1, ms, fill in rows:
+            print(f"    {name:14s} {x0 * 1000:6.1f}–{x1 * 1000:6.1f}   {r0 * 2000:6.1f} → {r1 * 2000:6.1f}"
+                  f"   {ms:8.2f}   {fill}")
+        if self.boattail or self.r_sep < self.segs[-1][3] or self.x_sep < self.length:
+            print(f"  срыв потока на корме: x = {self.x_sep * 1000:.1f} мм, Ø{self.r_sep * 2000:.1f} мм, "
+                  f"площадь дна {self.base_area / self.S_ref:.2f} миделя")
         for xp, mp in self.point_masses:
             print(f"    точечная масса  x = {xp * 1000:6.1f} мм   {mp:8.2f} кг")
         print(f"  x_цм = {self.x_cm * 1000:.1f} мм, x_цд = {self.x_cp * 1000:.1f} мм от носка, "
@@ -406,7 +492,8 @@ class ProbeGeometry:
 # Готовые геометрии
 # ---------------------------------------------------------------------------
 def probe_1200(total_mass=120.0, skirt_mass=6.0, point_masses=(), base_drag=True,
-               cx_model="smooth", cx_table=None, fairing_half_angle_deg=10.0):
+               cx_model="smooth", cx_table=None, fairing_half_angle_deg=10.0,
+               aft_dome_height_mm=None, aft_dome_mass=1.5):
     """
     Зонд длиной 1200 мм («Марс-96 / вариант 04», Probe_1200.png). От кормы к носку:
       юбка-конус Ø309,7 → Ø170, 315 мм (полный угол 25°), тонкая металлическая оболочка;
@@ -414,6 +501,9 @@ def probe_1200(total_mass=120.0, skirt_mass=6.0, point_masses=(), base_drag=True
       наплыв — конический переход Ø170 → Ø120 с полууглом fairing_half_angle_deg
         (10° -> 141,8 мм); его длина берётся из цилиндра Ø120, общая длина остаётся 1200 мм.
         fairing_half_angle_deg=None — плоский уступ, как на чертеже;
+      кормовой сферический обтекатель на торце юбки (aft_dome_height_mm; 154,85 — полусфера,
+        None — плоский торец, как на чертеже), тонкая оболочка массой aft_dome_mass.
+        Он удлиняет аппарат на свою высоту;
       цилиндр Ø120, 440 мм минус длина наплыва;
       носовой конус Ø120 → острие, 270,6 мм (полный угол 25°).
     Масса юбки — оценка (сталь ~3 мм по площади 0,24 м² ≈ 6 кг), остальная масса
@@ -429,7 +519,12 @@ def probe_1200(total_mass=120.0, skirt_mass=6.0, point_masses=(), base_drag=True
         L120 -= Lf
     name = ("Зонд 1200 мм, наплыв " + f"{fairing_half_angle_deg:g}°" if fairing_half_angle_deg
             else "Зонд 1200 мм (вариант 04), уступ")
+    dome = []
+    if aft_dome_height_mm:
+        dome = spherical_cap(309.7, aft_dome_height_mm, mass=aft_dome_mass)
+        name += f", кормовой обтекатель h = {aft_dome_height_mm:g} мм"
     return ProbeGeometry([
+        *dome,
         Section(315.0, 309.7, 170.0, name="юбка", fill="shell", mass=skirt_mass),
         *mid,
         cylinder(L120, 120.0, name="цилиндр Ø120"),
