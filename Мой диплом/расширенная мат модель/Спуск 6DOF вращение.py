@@ -37,7 +37,9 @@ SPIN_RPS = 2.0                 # об/с, начальная закрутка: �
 SPINS_RPS = [0.0, 1.25, 2.5]    # режим "mc": какие закрутки сравнивать
 SCAN_RPS = [0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
 
-WIND_ON = False # True # False
+WIND_ON = True
+dc.PLOT_Z_MIN_HALF_M = 1000.0   # ось бокового отклонения Z не уже ±1 км; None — автомасштаб matplotlib
+dc.PLOT_3D_TRUE_SCALE = True    # 3D-траектория в одном масштабе по осям; False — как раньше
 ROTATION_ON = True              # вращение Венеры
 LATITUDE_DEG = 0.0
 LONGITUDE_DEG = 0.0
@@ -57,9 +59,14 @@ H_ALIGN = (60_000.0, 100_000.0)  # азимут входа — по климат
 GEOMETRY = "probe_1200"
 MASS_KG = 120.0                 # полная масса аппарата, кг
 SKIRT_MASS_KG = 6.0             # масса металлической юбки (оболочка), кг — оценка
+FAIRING_HALF_ANGLE_DEG = 10.0   # наплыв вместо уступа Ø170 -> Ø120, полуугол, град (10° -> 141,8 мм,
+                                #  берётся из цилиндра Ø120); None — плоский уступ, как на чертеже
 Y_CM_M = 0.0009                 # поперечное смещение ЦМ, м
 CLP = 0.0                       # демпфирование крена
-BASE_DRAG = True                # донное сопротивление в C_A (у прежнего Cx_cone его нет)
+BASE_DRAG = True #False       # донное сопротивление в C_A (у прежнего Cx_cone его нет)
+CX_MODEL = "smooth"             # модель C_A(M) для "probe_1200"/"custom":
+                                #  "smooth" — формула по углам и площадям профиля (по умолчанию),
+                                #  "legacy" — прежняя формула Cx_cone по элементам
 
 # Свой профиль: участки ОТ КОРМЫ К НОСКУ, размеры в мм (как на чертеже).
 #   pg.Section(длина, D_корма, D_нос, name=..., fill="solid"|"shell", mass=кг|None)
@@ -89,10 +96,12 @@ if GEOMETRY == "cone":
 elif GEOMETRY in ("probe_1200", "custom"):
     if GEOMETRY == "probe_1200":
         GEOM = pg.probe_1200(total_mass=MASS_KG, skirt_mass=SKIRT_MASS_KG,
-                             point_masses=POINT_MASSES, base_drag=BASE_DRAG)
+                             point_masses=POINT_MASSES, base_drag=BASE_DRAG,
+                             cx_model=CX_MODEL, fairing_half_angle_deg=FAIRING_HALF_ANGLE_DEG)
     else:
         GEOM = pg.ProbeGeometry(CUSTOM_SECTIONS, total_mass=MASS_KG, name="Свой профиль",
-                                point_masses=POINT_MASSES, base_drag=BASE_DRAG)
+                                point_masses=POINT_MASSES, base_drag=BASE_DRAG,
+                                cx_model=CX_MODEL)
     BODY = d6.Body(**GEOM.body_kwargs(), y_cm=Y_CM_M, clp=CLP)
 else:
     raise ValueError(f"GEOMETRY: {GEOMETRY!r}")
@@ -244,6 +253,9 @@ def mode_single(show):
     plt.title("Проекция траектории на поверхность", **F)
     plt.xlabel("Дальность L, км", **F)
     plt.ylabel("Боковое отклонение Z, км", **F)
+    lim = dc.z_limits([r["Z"], r3["Z"]], 1e-3)
+    if lim:
+        plt.ylim(*lim)
     plt.legend()
     save_or_show("6dof_plan.png", show)
     dc.plot_standard_set([r], show=show, prefix=None if show else "6dof")
@@ -283,6 +295,9 @@ def mode_mc(show):
     plt.title("Рассеивание точек падения, эллипсы 3σ", **dc.FONT)
     plt.xlabel("Дальность L, км", **dc.FONT)
     plt.ylabel("Боковое отклонение Z, км", **dc.FONT)
+    lim = dc.z_limits([np.array([x["Z"] for x in lands]) for _, lands, _ in rows], 1e-3)
+    if lim:
+        plt.ylim(*lim)
     plt.legend(fontsize=9)
     save_or_show("6dof_mc_landing.png", show)
 

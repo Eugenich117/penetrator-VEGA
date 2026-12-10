@@ -19,12 +19,20 @@ probe_geometry.py — явное задание геометрии зонда-п
 Характерные величины: d_ref = максимальный диаметр, S_ref = π d_ref²/4, длина,
 объём, площадь боковой поверхности.
 
-Осевая сила C_A(M) (на S_ref) — сумма вкладов:
+Осевая сила C_A(M) (на S_ref). Модель выбирается полем cx_model:
+  "smooth" (по умолчанию) — гладкая зависимость, см. cp_element_smooth();
+  "legacy" — давление по прежней формуле Cx_cone (скачки при M = 1,2 и M = 5);
+  "table"  — своя таблица cx_table = (M, Cx), линейная интерполяция.
+Для "smooth" и "legacy" C_A — сумма вкладов:
   * давление на каждый участок, обращённый к потоку (расширяющийся к корме конус,
     носовой конус, передний уступ, плоский носок): C_p,i(M, δ_i) · ΔA_i / S_ref,
     где δ_i — местный угол наклона поверхности к оси (уступ — 90°), ΔA_i — прирост
-    площади сечения на участке. C_p,i — ваша формула Cx_cone (без трения), т.е. для
-    чистого конуса результат совпадает с прежней моделью по давлению;
+    площади сечения на участке. C_p,i = cp_element_smooth(M, δ_i) — одна формула для
+    любого угла: пологие элементы (δ ≤ 15°) — острый конус (эмпирика Флимана, пик около
+    M = 1), крутые (δ ≥ 45°, уступы, торцы) — форма вашей эталонной кривой тупого конуса
+    (пик около M = 2,2, плато на гиперзвуке K_HYP·sin²δ), между ними — плавное смешение.
+    Поэтому при изменении геометрии Cx(M) пересчитывается сам, без таблиц.
+    cx_model="legacy" — прежняя формула Cx_cone;
   * трение: C_f(M) · S_бок / S_ref, C_f = 0,074/Re^0,2 при Re = 1e6 (как в Cx_cone),
     на сверхзвуке с поправкой на сжимаемость (1 + 0,144 M²)^−0,65;
   * донное сопротивление на кормовом торце и задних уступах:
@@ -109,6 +117,72 @@ def cp_element(M, delta):
         return min(2.0 * s2 * (1.0 + 0.5 / (1.4 * M ** 2 * s2)), 2.0)
 
 
+# ---------------------------------------------------------------------------
+# Гладкая модель давления (по умолчанию, cx_model="smooth")
+# ---------------------------------------------------------------------------
+M_CRIT = 0.8                # начало волнового кризиса для пологих элементов
+
+# Эталон для тупых элементов: ваша кривая Cx(M) тупого конуса (плато 1,52 на гиперзвуке).
+# На гиперзвуке C_p тупого элемента = K_HYP·sin²δ (ньютоновская форма), K_HYP подобран так,
+# что эталонный конус даёт 1,52. При 60,6° это K_HYP ≈ 2 — классическая теория Ньютона.
+# Если эталонная кривая относится к другому полууглу, поменяйте REF_HALF_ANGLE_DEG.
+REF_HALF_ANGLE_DEG = 60.6
+REF_CX_HYP = 1.52
+K_HYP = REF_CX_HYP / m.sin(m.radians(REF_HALF_ANGLE_DEG)) ** 2
+
+# Форма кривой Φ(M) = C_p(M)/C_p,гиперзвук для тупого элемента. Коэффициенты подобраны
+# методом наименьших квадратов так, чтобы эталонный конус ВМЕСТЕ с донным сопротивлением
+# и трением повторял вашу таблицу (отклонение ≤ 0,06, см. geometry_check/cx_comparison.png).
+#   Φ = c0 + (1 − c0)·R − E·R·exp(−M/Me) + A·exp(−(ln(M/Mp)/s)²),   R = 1 − exp(−(M/m1)^p)
+#   c0 — доля при M = 0; R — рост на дозвуке; A, Mp, s — пик (Mp ≈ 2,24), s — ширина
+#   слева (s1) и справа (s2) от пика; E, Me — плавный выход на плато.
+PHI_C0, PHI_M1, PHI_P = 0.4229, 0.6006, 1.2754
+PHI_A, PHI_MP, PHI_S1, PHI_S2 = 0.1793, 2.2393, 0.1914, 0.4223
+PHI_E, PHI_ME = 0.1339, 3.8829
+
+# Пологие и крутые элементы: при δ ≤ 15° — модель острого конуса (пик около M = 1,
+# спад по 1/M²), при δ ≥ 45° — модель тупого тела (пик около M = 2,2), между ними —
+# плавное смешение. Так форма кривой сама меняется вместе с углами профиля.
+SLENDER_DEG, BLUNT_DEG = 15.0, 45.0
+
+
+def _smooth01(t):
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def phi_blunt(M):
+    """Форма Cx(M)/Cx_гиперзвук тупого элемента (→ 1 при M → ∞)."""
+    R = 1.0 - m.exp(-(M / PHI_M1) ** PHI_P) if M > 0 else 0.0
+    L = m.log(max(M, 1e-6) / PHI_MP)
+    s = PHI_S1 if L < 0 else PHI_S2
+    return (PHI_C0 + (1 - PHI_C0) * R - PHI_E * R * m.exp(-M / PHI_ME)
+            + PHI_A * m.exp(-(L / s) ** 2))
+
+
+def cp_blunt(M, delta):
+    return K_HYP * m.sin(delta) ** 2 * phi_blunt(M)
+
+
+def cp_slender(M, delta):
+    """Волновое сопротивление острого конуса / наклонного элемента (эмпирика Флимана,
+    Tactical Missile Design): (1,59 + 1,83/M²)·δ^1,69, δ в рад, M ≥ 1; на M = 0,8…1 —
+    плавный рост от нуля, ниже M_CRIT волнового сопротивления нет."""
+    if M >= 1.0:
+        return (1.59 + 1.83 / (M * M)) * delta ** 1.69
+    return 3.42 * delta ** 1.69 * _smooth01((M - M_CRIT) / (1.0 - M_CRIT))
+
+
+def cp_element_smooth(M, delta):
+    """C_p элемента (на площадь его проекции на мидель) как функция M и угла δ."""
+    w = _smooth01((m.degrees(delta) - SLENDER_DEG) / (BLUNT_DEG - SLENDER_DEG))
+    if w <= 0.0:
+        return cp_slender(M, delta)
+    if w >= 1.0:
+        return cp_blunt(M, delta)
+    return (1 - w) * cp_slender(M, delta) + w * cp_blunt(M, delta)
+
+
 def cf_skin(M):
     cf = 0.074 / 1e6 ** 0.2
     return cf if M <= 1.0 else cf * (1.0 + 0.144 * M * M) ** -0.65
@@ -128,6 +202,10 @@ class ProbeGeometry:
     name: str = "зонд"
     point_masses: list = field(default_factory=list)    # [(x от носка, м; масса, кг), ...]
     base_drag: bool = True
+    cx_model: str = "smooth"                            # "smooth" — гладкая модель (по умолчанию),
+                                                        # "legacy" — давление по прежней формуле Cx_cone,
+                                                        # "table"  — таблица cx_table = (M, Cx)
+    cx_table: tuple | None = None
     n_slices: int = 400                                 # слоёв на участок для интегралов
 
     def __post_init__(self):
@@ -145,6 +223,19 @@ class ProbeGeometry:
         self._faces()
         self._mass_properties()
         self._normal_force()
+        if self.cx_model not in ("smooth", "legacy", "table"):
+            raise ValueError(f"cx_model: {self.cx_model!r}")
+        if self.cx_model == "table":
+            if self.cx_table is None:
+                raise ValueError("cx_model='table' требует cx_table=(список M, список Cx).")
+            Mt = np.asarray(self.cx_table[0], float)
+            Ct = np.asarray(self.cx_table[1], float)
+            if Mt.shape != Ct.shape:
+                raise ValueError(f"cx_table: {Mt.size} значений M и {Ct.size} значений Cx.")
+            if np.any(np.diff(Mt) < 0):
+                raise ValueError("cx_table: значения M должны идти по возрастанию "
+                                 f"(нарушено после M = {Mt[np.argmax(np.diff(Mt) < 0)]}).")
+            self._table = (Mt, Ct)
 
     # --- торцы и уступы -------------------------------------------------------
     def _faces(self):
@@ -239,16 +330,24 @@ class ProbeGeometry:
         self.base_area = sum(m.pi * (ro * ro - ri * ri) for _, ri, ro, fwd in self.faces if not fwd)
 
     # --- осевая сила -----------------------------------------------------------
+    def _cp(self, M, delta):
+        return cp_element_smooth(M, delta) if self.cx_model == "smooth" else cp_element(M, delta)
+
     def cx(self, M):
         """C_A(M) на S_ref."""
-        c = sum(cp_element(M, d) * dA for _, d, dA, _, _ in self.elements) / self.S_ref
+        if self.cx_model == "table":
+            Mt, Ct = self._table
+            return float(np.interp(M, Mt, Ct))
+        c = sum(self._cp(M, d) * dA for _, d, dA, _, _ in self.elements) / self.S_ref
         c += cf_skin(M) * self.wetted_area / self.S_ref
         if self.base_drag:
             c += cp_base(M) * self.base_area / self.S_ref
         return c
 
     def cx_parts(self, M):
-        p = {e[0] or "элемент": cp_element(M, e[1]) * e[2] / self.S_ref for e in self.elements}
+        if self.cx_model == "table":
+            return {"таблица": self.cx(M)}
+        p = {e[0] or "элемент": self._cp(M, e[1]) * e[2] / self.S_ref for e in self.elements}
         p["трение"] = cf_skin(M) * self.wetted_area / self.S_ref
         p["дно"] = cp_base(M) * self.base_area / self.S_ref if self.base_drag else 0.0
         return p
@@ -306,24 +405,37 @@ class ProbeGeometry:
 # ---------------------------------------------------------------------------
 # Готовые геометрии
 # ---------------------------------------------------------------------------
-def probe_1200(total_mass=120.0, skirt_mass=6.0, point_masses=(), base_drag=True):
+def probe_1200(total_mass=120.0, skirt_mass=6.0, point_masses=(), base_drag=True,
+               cx_model="smooth", cx_table=None, fairing_half_angle_deg=10.0):
     """
     Зонд длиной 1200 мм («Марс-96 / вариант 04», Probe_1200.png). От кормы к носку:
       юбка-конус Ø309,7 → Ø170, 315 мм (полный угол 25°), тонкая металлическая оболочка;
       цилиндр Ø170, 174,4 мм;
-      уступ Ø170 → Ø120;
-      цилиндр Ø120, 440 мм;
+      наплыв — конический переход Ø170 → Ø120 с полууглом fairing_half_angle_deg
+        (10° -> 141,8 мм); его длина берётся из цилиндра Ø120, общая длина остаётся 1200 мм.
+        fairing_half_angle_deg=None — плоский уступ, как на чертеже;
+      цилиндр Ø120, 440 мм минус длина наплыва;
       носовой конус Ø120 → острие, 270,6 мм (полный угол 25°).
     Масса юбки — оценка (сталь ~3 мм по площади 0,24 м² ≈ 6 кг), остальная масса
     распределена по объёму корпуса. Замените своими данными, когда будет весовая сводка.
     """
+    L120 = 440.0
+    mid = [cylinder(174.4, 170.0, name="цилиндр Ø170")]
+    if fairing_half_angle_deg:
+        Lf = (170.0 - 120.0) / 2 / m.tan(m.radians(fairing_half_angle_deg))
+        if Lf >= L120:
+            raise ValueError(f"Наплыв длиной {Lf:.1f} мм не помещается в цилиндр Ø120 ({L120} мм).")
+        mid.append(Section(Lf, 170.0, 120.0, name="наплыв"))
+        L120 -= Lf
+    name = ("Зонд 1200 мм, наплыв " + f"{fairing_half_angle_deg:g}°" if fairing_half_angle_deg
+            else "Зонд 1200 мм (вариант 04), уступ")
     return ProbeGeometry([
         Section(315.0, 309.7, 170.0, name="юбка", fill="shell", mass=skirt_mass),
-        cylinder(174.4, 170.0, name="цилиндр Ø170"),
-        cylinder(440.0, 120.0, name="цилиндр Ø120"),
+        *mid,
+        cylinder(L120, 120.0, name="цилиндр Ø120"),
         Section(270.6, 120.0, 0.0, name="носовой конус"),
-    ], total_mass=total_mass, name="Зонд 1200 мм (вариант 04)",
-        point_masses=list(point_masses), base_drag=base_drag)
+    ], total_mass=total_mass, name=name,
+        point_masses=list(point_masses), base_drag=base_drag, cx_model=cx_model, cx_table=cx_table)
 
 
 def single_cone(half_angle_deg, length_m, small_radius_m, total_mass=120.0, base_drag=True):
