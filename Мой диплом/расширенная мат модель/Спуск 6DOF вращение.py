@@ -11,7 +11,8 @@
 Запуск:  python "Спуск 6DOF вращение.py"            (графики на экран)
          python "Спуск 6DOF вращение.py" --no-show  (графики в PNG)
 
-Нужны файлы venus_wind.py, descent_core.py, descent_6dof.py в той же папке.
+Нужны файлы venus_wind.py, descent_core.py, descent_6dof.py, probe_geometry.py в той же папке.
+Геометрия зонда задаётся в блоке «Геометрия зонда» (GEOMETRY, CUSTOM_SECTIONS).
 """
 import math as m
 import multiprocessing
@@ -23,6 +24,7 @@ import matplotlib.pyplot as plt
 
 import descent_core as dc
 import descent_6dof as d6
+import probe_geometry as pg
 from venus_wind import VenusWindModel, downwind_azimuth
 
 # ---------------------------------------------------------------------------
@@ -43,22 +45,90 @@ V0_RANGE = (10_900.0, 11_100.0)
 TETTA0_RANGE_DEG = (-21.0, -19.0)
 H_ALIGN = (60_000.0, 100_000.0)  # азимут входа — по климатическому ветру в этом слое
 
-# Аппарат. Значения по умолчанию — в descent_6dof.Body (там же откуда они взяты);
-# здесь можно переопределить любое, например BODY = d6.Body(y_cm=0.0, cmq=-0.3)
-BODY = d6.Body()
+# ---------------------------------------------------------------------------
+# Геометрия зонда
+#   GEOMETRY = "probe_1200" — зонд 1200 мм с чертежа Probe_1200.png (probe_geometry.probe_1200);
+#              "custom"     — свой профиль CUSTOM_SECTIONS (ниже), всё считается по нему;
+#              "cone"       — прежний вариант: один конус, Cx_cone, моменты инерции «Марс-96»
+#                             и x_st из Body по умолчанию (результаты как раньше).
+# Для "probe_1200" и "custom" из профиля считаются d_ref, S, C_A(M), C_Nα, x_цм, x_цд,
+# x_st, Ix, It, C_mq (см. шапку probe_geometry.py).
+# ---------------------------------------------------------------------------
+GEOMETRY = "probe_1200"
+MASS_KG = 120.0                 # полная масса аппарата, кг
+SKIRT_MASS_KG = 6.0             # масса металлической юбки (оболочка), кг — оценка
+Y_CM_M = 0.0009                 # поперечное смещение ЦМ, м
+CLP = 0.0                       # демпфирование крена
+BASE_DRAG = True                # донное сопротивление в C_A (у прежнего Cx_cone его нет)
 
-# таблица Cx(M) из скрипта Монте-Карло (осевая сила при малых углах атаки)
-CX_M = [0, 0, 0.2, 0.4, 0.6, 1.0, 1.2, 1.4, 1.8, 2, 2.2, 2.4, 2.6, 2.8, 3.2, 3.6, 4, 4.4, 4.8, 5.2, 6, 7, 8, 9, 10, 11,
-        12, 13, 14, 15, 16, 17, 18, 19, 20, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
-        39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67]
-CX_Y = [0.75, 0.8, 0.9, 1.1, 1.3, 1.45, 1.52, 1.55, 1.6, 1.7, 1.8, 1.78, 1.75, 1.7, 1.65, 1.6, 1.55] + [1.52] * 66
+# Свой профиль: участки ОТ КОРМЫ К НОСКУ, размеры в мм (как на чертеже).
+#   pg.Section(длина, D_корма, D_нос, name=..., fill="solid"|"shell", mass=кг|None)
+#   pg.cylinder(длина, D), pg.cone_by_angle(D_корма, D_нос, полный_угол_град)
+# Уступ между участками разного диаметра появляется сам. Участки без mass делят
+# остаток массы пропорционально объёму; оболочке (fill="shell") масса нужна явно.
+CUSTOM_SECTIONS = [
+    pg.cone_by_angle(309.7, 170.0, 25.0, name="юбка", fill="shell", mass=SKIRT_MASS_KG),
+    pg.cylinder(174.4, 170.0, name="цилиндр Ø170"),
+    pg.cylinder(440.0, 120.0, name="цилиндр Ø120"),
+    pg.cone_by_angle(120.0, 0.0, 25.0, name="носовой конус"),
+]
+POINT_MASSES = []               # точечные массы приборов на оси: [(x от носка, м; кг), ...]
+
+# Прежняя геометрия (GEOMETRY = "cone"): полуугол в градусах, длина и малый радиус фиксированы.
+CONE_HALF_ANGLE_DEG = 12.5
+CONE_LENGTH_M = 0.73
+CONE_SMALL_RADIUS_M = 0.01
+if not 0.0 < CONE_HALF_ANGLE_DEG < 90.0:
+    raise ValueError("Полуугол конуса должен быть больше 0° и меньше 90°.")
+CONE_HALF_ANGLE_RAD = m.radians(CONE_HALF_ANGLE_DEG)
+CONE_BASE_RADIUS_M = CONE_SMALL_RADIUS_M + CONE_LENGTH_M * m.tan(CONE_HALF_ANGLE_RAD)
+
+if GEOMETRY == "cone":
+    GEOM = None
+    BODY = d6.Body(mass=MASS_KG, cone_half_angle_deg=CONE_HALF_ANGLE_DEG, d_ref=2 * CONE_BASE_RADIUS_M)
+elif GEOMETRY in ("probe_1200", "custom"):
+    if GEOMETRY == "probe_1200":
+        GEOM = pg.probe_1200(total_mass=MASS_KG, skirt_mass=SKIRT_MASS_KG,
+                             point_masses=POINT_MASSES, base_drag=BASE_DRAG)
+    else:
+        GEOM = pg.ProbeGeometry(CUSTOM_SECTIONS, total_mass=MASS_KG, name="Свой профиль",
+                                point_masses=POINT_MASSES, base_drag=BASE_DRAG)
+    BODY = d6.Body(**GEOM.body_kwargs(), y_cm=Y_CM_M, clp=CLP)
+else:
+    raise ValueError(f"GEOMETRY: {GEOMETRY!r}")
 
 WIND_MODEL = VenusWindModel(latitude_deg=LATITUDE_DEG)
 ALPHA_VALID_DEG = 30.0          # выше — линейная аэродинамика (C_N = C_Nα sinα) недостоверна
 
 
+def Cx_cone(r2, M, Qk):
+    if M < 0.8:
+        Cx_form = 0.8 * m.sin(Qk) ** 2
+        Re_approx = 1e6
+        Cx_friction = 0.074 / Re_approx ** 0.2 * (CONE_LENGTH_M / (2 * r2))
+        return min((Cx_form + Cx_friction) * (0.7 + 0.3 * (M / 0.8)), 1.0)
+    elif M < 1.2:
+        Cx_subsonic = 0.8 * m.sin(Qk) ** 2
+        Cx_supersonic = 2.0 * m.sin(Qk) ** 2 / m.sqrt(M ** 2 - 0.5)
+        t = (M - 0.8) / 0.4
+        peak_factor = 1.0 + 2.0 * m.sin(m.pi * (M - 0.9) / 0.2) ** 2
+        return min(Cx_subsonic + (Cx_supersonic - Cx_subsonic) * t * peak_factor, 2.5)
+    elif M < 5.0:
+        beta = m.sqrt(M ** 2 - 1)
+        Cx_pressure = 2.0 * m.sin(Qk) ** 2 / beta * m.sin(Qk)
+        Cx_friction = 0.03 / (M * 1e6) ** 0.2 * (CONE_LENGTH_M / (2 * r2))
+        return min(Cx_pressure + Cx_friction, 1.5)
+    else:
+        Cx_newton = 2.0 * m.sin(Qk) ** 2
+        compression_factor = 1.0 + 0.5 / (1.4 * M ** 2 * m.sin(Qk) ** 2)
+        return min(Cx_newton * compression_factor, 2.0)
+
+
 def cx_func(Mach, h):
-    return dc.newton_interpolation(CX_M, CX_Y, Mach)
+    """Осевой Cx для 3-DOF и 6-DOF. Высота учитывается через местное число Маха."""
+    if GEOM is not None:
+        return GEOM.cx(Mach)
+    return Cx_cone(CONE_BASE_RADIUS_M, Mach, CONE_HALF_ANGLE_RAD)
 
 
 # ---------------------------------------------------------------------------
@@ -101,15 +171,21 @@ def run3(seed):
 
 def report_body():
     b = BODY
-    print(f"Аппарат: m = {b.mass} кг, d = {b.d_ref} м, Ix = {b.Ix:.2f}, It = {b.It:.2f} кг·м², "
-          f"x_st = {b.x_st} м, y_cm = {b.y_cm * 1000:.2f} мм, C_Nα/C_A = {b.cn_alpha_ratio}, "
-          f"C_mq = {b.cmq}, C_lp = {b.clp}")
-    for CA, lab in ((1.52, "гиперзвук"), (0.8, "дозвук")):
+    if GEOM is not None:
+        GEOM.describe()
+    cna = f"C_Nα = {b.cn_alpha:.3f}" if b.cn_alpha is not None else f"C_Nα/C_A = {b.cn_alpha_ratio:.3f}"
+    print(f"Аппарат: m = {b.mass} кг, d = {b.d_ref:.4f} м, Ix = {b.Ix:.3f}, It = {b.It:.3f} кг·м², "
+          f"θ нос = {b.cone_half_angle_deg:.2f}°, x_st = {b.x_st:.4f} м, y_cm = {b.y_cm * 1000:.2f} мм, {cna}, "
+          f"C_mq = {b.cmq:.2f}, C_lp = {b.clp}")
+    for Mach, lab in ((10.0, "гиперзвук"), (0.1, "дозвук")):
+        CA = cx_func(Mach, 0.0)
         c = b.stability_criterion(CA)
-        print(f"  критерий динамической устойчивости ({lab}, C_A = {CA}): {c:+.3f} -> "
+        print(f"  критерий динамической устойчивости ({lab}, M = {Mach:g}, C_A = {CA:.4f}): {c:+.3f} -> "
               f"{'колебания затухают' if c > 0 else 'КОЛЕБАНИЯ РАСТУТ'}")
     if b.y_cm:
-        print(f"  балансировочный угол от смещения ЦМ: {m.degrees(m.atan(b.y_cm / (b.x_st * b.cn_alpha_ratio))):.2f}°")
+        CA = cx_func(10.0, 0.0)
+        print(f"  балансировочный угол от смещения ЦМ (M = 10): "
+              f"{m.degrees(m.atan(b.y_cm * CA / (b.x_st * b.CNa(CA)))):.2f}°")
 
 
 def save_or_show(name, show):
@@ -141,6 +217,9 @@ def mode_single(show):
           f"= {np.nanmax(r['omega_res']) / (2 * m.pi):.2f} об/с")
     warn_alpha([r])
     F = dc.FONT
+    if GEOM is not None:
+        GEOM.plot()
+        save_or_show("6dof_geometry.png", show)
     plt.figure()
     plt.plot(r["alpha"], r["H"] / 1000, "k", lw=0.8)
     plt.title("Пространственный угол атаки", **F)

@@ -4,18 +4,13 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="c22db136-7e71-446a-95e4-096dfbe7f6ce" name="Changes" comment="новая модель ветра">
-      <change afterPath="$PROJECT_DIR$/Мой диплом/Блок-схема модели ветра.html" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Мой диплом/Стохастический ветер Венеры.html" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/descent_6dof.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/descent_core.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/test_6dof.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/venus_wind.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/Модель движения пенетратора.html" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/Спуск 6DOF вращение.py" afterDir="false" />
+    <list default="true" id="c22db136-7e71-446a-95e4-096dfbe7f6ce" name="Changes" comment="добавлена модель с вращением и полной симуляцией спуска">
+      <change afterPath="$PROJECT_DIR$/Мой диплом/Уравнения движения зонда.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/подбор длины юбки.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Мой диплом/descent_core.py" beforeDir="false" afterPath="$PROJECT_DIR$/Мой диплом/descent_core.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Мой диплом/модификация корпуса пенетратора ветер.py" beforeDir="false" afterPath="$PROJECT_DIR$/Мой диплом/модификация корпуса пенетратора ветер.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/penetrator_grunt_venera.py" beforeDir="false" afterPath="$PROJECT_DIR$/penetrator_grunt_venera.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/descent_6dof.py" beforeDir="false" afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/descent_6dof.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/Спуск 6DOF вращение.py" beforeDir="false" afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/Спуск 6DOF вращение.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -69,6 +64,7 @@
     "Python.calculator.executor": "Run",
     "Python.compare_before_after.executor": "Run",
     "Python.descent_6dof.executor": "Run",
+    "Python.descent_core.executor": "Run",
     "Python.diplom_Yulia.executor": "Run",
     "Python.moon_down.executor": "Run",
     "Python.newapp.executor": "Run",
@@ -86,6 +82,7 @@
     "Python.transmitter.executor": "Run",
     "Python.venus_height.executor": "Run",
     "Python.verify.executor": "Run",
+    "Python.verify_vega.executor": "Run",
     "Python.wind_model_tests.executor": "Run",
     "Python.ВЕГА Монте-Карло.executor": "Run",
     "Python.ВЕГА разные компановки.executor": "Run",
@@ -108,6 +105,7 @@
     "Python.пенетратор обновленный.executor": "Run",
     "Python.пенетратор.executor": "Run",
     "Python.пенетратор_расширенная_мат_модель.executor": "Run",
+    "Python.подбор длины юбки.executor": "Run",
     "Python.разные диаметры НТУ.executor": "Run",
     "Python.реактивный_пенетратор.executor": "Run",
     "Python.симплекс таблица метдо Данцига.executor": "Run",
@@ -143,6 +141,7 @@
     <key name="CopyFile.RECENT_KEYS">
       <recent name="$PROJECT_DIR$/Мой диплом/расширенная мат модель" />
       <recent name="$PROJECT_DIR$/Мой диплом" />
+      <recent name="$PROJECT_DIR$" />
     </key>
     <key name="MoveFile.RECENT_KEYS">
       <recent name="C:\Users\zheny\OneDrive\Рабочий стол\xxxxxx\универ\IT\питон самоучение\penetrator&amp;VEGA" />
@@ -743,7 +742,18 @@
       <workItem from="1793707095181" duration="490000" />
       <workItem from="1793708946723" duration="5036000" />
       <workItem from="1793720466517" duration="1901000" />
-      <workItem from="1793726482758" duration="26100000" />
+      <workItem from="1793726482758" duration="26663000" />
+      <workItem from="1794212602568" duration="605000" />
+      <workItem from="1794313763537" duration="1555000" />
+      <workItem from="1794322467043" duration="6000" />
+      <workItem from="1794323784674" duration="632000" />
+      <workItem from="1794654395472" duration="13482000" />
+      <workItem from="1794807371650" duration="2436000" />
+      <workItem from="1794828662727" duration="1254000" />
+      <workItem from="1796308486088" duration="3876000" />
+      <workItem from="1796636845247" duration="5000" />
+      <workItem from="1796902258490" duration="274000" />
+      <workItem from="1796905603609" duration="4062000" />
     </task>
     <task id="LOCAL-00001" summary="подготовленный проект с верными уравнениями и системой интегрирования">
       <option name="closed" value="true" />
@@ -1033,7 +1043,15 @@
       <option name="project" value="LOCAL" />
       <updated>1793726830210</updated>
     </task>
-    <option name="localTasksCounter" value="37" />
+    <task id="LOCAL-00037" summary="добавлена модель с вращением и полной симуляцией спуска">
+      <option name="closed" value="true" />
+      <created>1793962866079</created>
+      <option name="number" value="00037" />
+      <option name="presentableId" value="LOCAL-00037" />
+      <option name="project" value="LOCAL" />
+      <updated>1793962866079</updated>
+    </task>
+    <option name="localTasksCounter" value="38" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -1051,7 +1069,6 @@
     </option>
   </component>
   <component name="VcsManagerConfiguration">
-    <MESSAGE value="фильтр отлажен и внедрен в файл &quot;реактивный пенетратор&quot;" />
     <MESSAGE value="добавлены файлы для ВЕГИ с моделированием ветра и расширенная модель пенетратора, а также внесены изменения в диплом Юли, теперь у нее есть аэростат" />
     <MESSAGE value="самая первая функция" />
     <MESSAGE value="вроде работает" />
@@ -1076,7 +1093,8 @@
     <MESSAGE value="скорректированы формулы" />
     <MESSAGE value="навел порядок" />
     <MESSAGE value="новая модель ветра" />
-    <option name="LAST_COMMIT_MESSAGE" value="новая модель ветра" />
+    <MESSAGE value="добавлена модель с вращением и полной симуляцией спуска" />
+    <option name="LAST_COMMIT_MESSAGE" value="добавлена модель с вращением и полной симуляцией спуска" />
   </component>
   <component name="XDebuggerManager">
     <breakpoint-manager>
@@ -1096,6 +1114,7 @@
   </component>
   <component name="com.intellij.coverage.CoverageDataManagerImpl">
     <SUITE FILE_PATH="coverage/penetrator_VEGA$optimize_func.coverage" NAME="optimize_func Coverage Results" MODIFIED="1749326859281" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/penetrator_VEGA$verify_vega.coverage" NAME="verify_vega Coverage Results" MODIFIED="1796908551700" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом/верификация" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$___2.coverage" NAME="системный_анализ_задача_2 Coverage Results" MODIFIED="1761436745711" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$satellite_sim.coverage" NAME="satellite_sim Coverage Results" MODIFIED="1779633099509" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$diplom_Yulia.coverage" NAME="diplom_Yulia Coverage Results" MODIFIED="1747995802526" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
@@ -1107,16 +1126,17 @@
     <SUITE FILE_PATH="coverage/penetrator_VEGA$moon_landing_pontryagin.coverage" NAME="moon_landing_pontryagin Coverage Results" MODIFIED="1775556263870" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$b.coverage" NAME="b Coverage Results" MODIFIED="1758460347283" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$USER_HOME$/Downloads/Telegram Desktop" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$_6_.coverage" NAME="интерполяция 6 степени Coverage Results" MODIFIED="1739716148237" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/../матеша" />
-    <SUITE FILE_PATH="coverage/penetrator_VEGA$__.coverage" NAME="оптимизация ПМП пенетратор Coverage Results" MODIFIED="1774342728208" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/penetrator_VEGA$__.coverage" NAME="подбор длины юбки Coverage Results" MODIFIED="1794741634741" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$verify.coverage" NAME="verify Coverage Results" MODIFIED="1788941760654" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$USER_HOME$/Downloads" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$transmitter.coverage" NAME="transmitter Coverage Results" MODIFIED="1750509061402" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$UAV_venus.coverage" NAME="UAV_venus Coverage Results" MODIFIED="1750509497036" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$_.coverage" NAME="оптимизация_пенетратор Coverage Results" MODIFIED="1793216593216" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$___.coverage" NAME="модификация корпуса пенетратора ветер Coverage Results" MODIFIED="1793908028268" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом" />
-    <SUITE FILE_PATH="coverage/penetrator_VEGA$descent_6dof.coverage" NAME="descent_6dof Coverage Results" MODIFIED="1793909407391" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом/расширенная мат модель" />
+    <SUITE FILE_PATH="coverage/penetrator_VEGA$descent_6dof.coverage" NAME="descent_6dof Coverage Results" MODIFIED="1796905841166" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом/расширенная мат модель с новой геометрией зонда" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$compare_before_after.coverage" NAME="compare_before_after Coverage Results" MODIFIED="1793721415539" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом" />
-    <SUITE FILE_PATH="coverage/penetrator_VEGA$penetrator_grunt_venera.coverage" NAME="penetrator_grunt_venera Coverage Results" MODIFIED="1790394617071" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
-    <SUITE FILE_PATH="coverage/penetrator_VEGA$_6DOF_.coverage" NAME="Спуск 6DOF вращение Coverage Results" MODIFIED="1793909463468" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом/расширенная мат модель" />
+    <SUITE FILE_PATH="coverage/penetrator_VEGA$penetrator_grunt_venera.coverage" NAME="penetrator_grunt_venera Coverage Results" MODIFIED="1794807961278" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/penetrator_VEGA$_6DOF_.coverage" NAME="Спуск 6DOF вращение Coverage Results" MODIFIED="1796315382926" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом/расширенная мат модель" />
+    <SUITE FILE_PATH="coverage/penetrator_VEGA$descent_core.coverage" NAME="descent_core Coverage Results" MODIFIED="1796905850317" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом/расширенная мат модель с новой геометрией зонда" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$Shaposhnikov_401.coverage" NAME="Shaposhnikov 401С Coverage Results" MODIFIED="1762958609649" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/../../../УИРС/заказы УИРС/сем 7" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$test_run2.coverage" NAME="test_run2 Coverage Results" MODIFIED="1788940947118" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$USER_HOME$/Downloads" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$calculator.coverage" NAME="calculator Coverage Results" MODIFIED="1757450942826" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />

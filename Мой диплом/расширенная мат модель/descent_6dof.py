@@ -31,8 +31,8 @@ B — связанная с аппаратом: ось x_b — продольн�
     составляющей v_air. При α = 0 это в точности сила сопротивления 3-DOF модели
     (descent_core.rhs), C_A = Cx(M) — ваша таблица/функция cx_func.
     C_Nα = cn_alpha_ratio · C_A. По ньютоновской теории для конуса с полууглом θ:
-    C_A = 2 sin²θ, C_Nα = 2 cos²θ, отношение ctg²θ. Ваше Cx = 1,52 соответствует θ ≈ 60,7°,
-    ctg²θ = 0,317 (значение по умолчанию).
+    C_A = 2 sin²θ, C_Nα = 2 cos²θ, отношение ctg²θ. Ваше Cx = 1,52 соответствует θ ≈ 60,6°,
+    ctg²θ = 0,317 (по умолчанию). Угол θ задаётся полем Body.cone_half_angle_deg.
 
 МОМЕНТЫ ОТНОСИТЕЛЬНО ЦЕНТРА МАСС
     Аэродинамическая сила приложена в центре давления на оси аппарата. Центр масс
@@ -55,6 +55,9 @@ B — связанная с аппаратом: ось x_b — продольн�
 от демпфирования по крену C_lp.
 
 ПАРАМЕТРЫ АППАРАТА (класс Body) — оценки, см. комментарии; замените своими данными.
+Их можно получить из явно заданной геометрии: probe_geometry.ProbeGeometry (профиль из
+участков) считает d_ref, Ix, It, x_st, C_Nα, C_mq и C_A(M); Body(**geom.body_kwargs()).
+Если Body.cn_alpha задан, он используется вместо ctg²θ·C_A.
 
 ИНТЕГРИРОВАНИЕ: Рунге–Кутта 4-го порядка с переменным шагом dt = c / ω_хар, где
 ω_хар — наибольшая из угловой скорости аппарата, ω_n и 1/τ торможения. Плотность и
@@ -130,17 +133,30 @@ _IX0, _IT0, _XCM0 = inertia_estimate()
 @dataclass
 class Body:
     mass: float = 120.0                 # кг (ваше значение; «Марс-96» — 123 кг)
-    d_ref: float = 0.34                  # м, диаметр миделя: S = πd²/4, характерная длина моментов
+    d_ref: float = 0.28                  # м, диаметр миделя: S = πd²/4, характерная длина моментов
     Ix: float = _IX0                    # кг·м², продольный момент инерции (оценка ≈ 2,8)
     It: float = _IT0                    # кг·м², поперечный относительно ЦМ (оценка ≈ 52)
     x_st: float = 0.006                  # м, ЦД позади ЦМ (xd из скрипта перебора Qk)
     y_cm: float = 0.0009                # м, поперечное смещение ЦМ (gamma_ оттуда же); 0 — симметричный
-    cn_alpha_ratio: float = 0.317       # C_Nα / C_A, ньютоновская оценка для конуса θ ≈ 60,7°
+    cone_half_angle_deg: float = 50  # град, ПОЛУУГОЛ конуса θ (не полный угол раствора!). От него считается
+                                        #  C_Nα / C_A = ctg²θ (ньютоновская оценка), см. свойство cn_alpha_ratio.
+                                        #  60,62° даёт 0,317 — прежнее значение по умолчанию.
     cmq: float = -1.5                   # C_mq + C_mα̇, демпфирование тангажа. ОЦЕНКА для компоновки с хвостовым
                                         #  коническим стабилизатором (как «Марс-96»): ≈ −2·C_Nα,ст·(l_ст/d)² ≈ −1,5…−2.
                                         #  У затупленного конуса без стабилизатора −0,1…−0,4, и тогда аппарат на
                                         #  дозвуке динамически неустойчив: см. stability_criterion()
-    clp: float = -0.01                  # C_lp, демпфирование крена (трение; гладкое тело — мало)
+    clp: float = -0.00                  # C_lp, демпфирование крена (трение; гладкое тело — мало)
+    cn_alpha: float | None = None       # C_Nα, 1/рад, на S_ref. None — прежняя оценка ctg²θ·C_A(M).
+                                        #  Задаётся из явной геометрии (probe_geometry.ProbeGeometry.body_kwargs)
+
+    def CNa(self, CA):
+        """Производная нормальной силы C_Nα при осевой силе C_A."""
+        return self.cn_alpha if self.cn_alpha is not None else self.cn_alpha_ratio * CA
+
+    @property
+    def cn_alpha_ratio(self):
+        """C_Nα / C_A = ctg²θ — ньютоновская оценка для конуса с полууглом θ = cone_half_angle_deg."""
+        return 1.0 / m.tan(m.radians(self.cone_half_angle_deg)) ** 2
 
     @property
     def S(self):
@@ -153,7 +169,7 @@ class Body:
         C_Lα = C_Nα − C_A (наклон подъёмной силы; у затупленных тел отрицателен).
         Колебания затухают при > 0. Возвращает значение скобки при данном C_A.
         """
-        return (self.cn_alpha_ratio - 1.0) * CA - self.mass * self.d_ref ** 2 / (2 * self.It) * self.cmq
+        return (self.CNa(CA) - CA) - self.mass * self.d_ref ** 2 / (2 * self.It) * self.cmq
 
 
 @dataclass
@@ -240,7 +256,7 @@ def rhs6(t, s, body: Body, cx_func, wind, Om, out=None):
     Va = m.sqrt(bx * bx + by * by + bz * bz)
     Mach = Va / a_snd
     CA = cx_func(Mach, h)
-    CNa = body.cn_alpha_ratio * CA
+    CNa = body.CNa(CA)
     S, d = body.S, body.d_ref
     kq = 0.5 * rho * Va * S                       # F = −kq·(CA vx, CNa vy, CNa vz)
     Fx, Fy, Fz = -kq * CA * bx, -kq * CNa * by, -kq * CNa * bz

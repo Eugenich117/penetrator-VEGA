@@ -1,0 +1,349 @@
+"""
+probe_geometry.py — явное задание геометрии зонда-пенетратора и расчёт по ней
+аэродинамических и массово-инерционных характеристик для descent_6dof.Body.
+
+КАК ЗАДАЁТСЯ ГЕОМЕТРИЯ
+----------------------
+Наружный профиль — осесимметричное тело из участков (Section), перечисленных
+ОТ КОРМЫ К НОСКУ, как на чертеже (слева направо). Каждый участок — усечённый конус
+или цилиндр: длина по оси и диаметры на кормовом и носовом торцах, мм.
+    Section(L_мм, D_корма_мм, D_нос_мм, name=..., fill="solid"|"shell", mass=кг|None)
+Если диаметр соседних участков не совпадает, между ними автоматически появляется
+плоский уступ (кольцевой торец). Носок с D_нос = 0 — острый; D_нос > 0 — плоский торец.
+Удобные конструкторы: cylinder(L, D), cone_by_angle(D_корма, D_нос, полный_угол).
+
+Внутри всё пересчитывается в оси с началом в вершине носка, x — к корме, м.
+
+ЧТО СЧИТАЕТСЯ
+-------------
+Характерные величины: d_ref = максимальный диаметр, S_ref = π d_ref²/4, длина,
+объём, площадь боковой поверхности.
+
+Осевая сила C_A(M) (на S_ref) — сумма вкладов:
+  * давление на каждый участок, обращённый к потоку (расширяющийся к корме конус,
+    носовой конус, передний уступ, плоский носок): C_p,i(M, δ_i) · ΔA_i / S_ref,
+    где δ_i — местный угол наклона поверхности к оси (уступ — 90°), ΔA_i — прирост
+    площади сечения на участке. C_p,i — ваша формула Cx_cone (без трения), т.е. для
+    чистого конуса результат совпадает с прежней моделью по давлению;
+  * трение: C_f(M) · S_бок / S_ref, C_f = 0,074/Re^0,2 при Re = 1e6 (как в Cx_cone),
+    на сверхзвуке с поправкой на сжимаемость (1 + 0,144 M²)^−0,65;
+  * донное сопротивление на кормовом торце и задних уступах:
+    C_дон = 0,12 + 0,13 M² (M < 1), C_дон = min(0,25/M, 1,43/M²) (M ≥ 1).
+    Отключается base_drag=False.
+
+Нормальная сила (на рад, на S_ref) — ньютоновская / тонкого тела оценка по участкам:
+    C_Nα,i = 2 cos²δ_i · ΔA_i / S_ref,
+приложена в центре прироста площади участка x_i = ∫x dA / ΔA. Для острого конуса это
+2cos²θ — то же, что прежнее C_Nα/C_A = ctg²θ при C_A = 2 sin²θ. Сужающиеся к корме
+участки и уступы нормальной силы не дают (затенены / отрыв).
+    x_цд = Σ C_Nα,i x_i / Σ C_Nα,i,    x_st = x_цд − x_цм  (> 0 — статически устойчив).
+
+Демпфирование тангажа (квазистационарная оценка по тем же участкам):
+    C_mq = −2 Σ C_Nα,i ((x_i − x_цм)/d_ref)².
+
+Масса и моменты инерции: тело режется на тонкие слои по x. Участок fill="solid" —
+сплошное тело постоянной плотности, fill="shell" — тонкая оболочка (масса по боковой
+поверхности, например металлическая юбка). Масса участка задаётся явно (mass=…);
+участкам без массы остаток (total_mass − Σ заданных − точечные массы) распределяется
+пропорционально объёму. Можно добавить точечные массы приборов на оси:
+point_masses=[(x_от_носка_м, кг), ...]. Результат: x_цм, Ix, It (относительно ЦМ).
+
+Всё на чистом Python + numpy, работает одинаково на Windows и macOS.
+"""
+
+from __future__ import annotations
+
+import math as m
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+# ---------------------------------------------------------------------------
+# Описание профиля
+# ---------------------------------------------------------------------------
+@dataclass
+class Section:
+    length_mm: float            # длина участка по оси, мм
+    d_aft_mm: float             # диаметр на кормовом торце участка, мм
+    d_fore_mm: float            # диаметр на носовом торце участка, мм
+    name: str = ""
+    fill: str = "solid"         # "solid" — сплошной, "shell" — тонкая оболочка
+    mass: float | None = None   # кг; None — доля остатка пропорционально объёму
+
+    def __post_init__(self):
+        if self.length_mm <= 0 or self.d_aft_mm < 0 or self.d_fore_mm < 0:
+            raise ValueError(f"Участок {self.name!r}: длина > 0, диаметры ≥ 0.")
+        if self.fill not in ("solid", "shell"):
+            raise ValueError(f"Участок {self.name!r}: fill должен быть 'solid' или 'shell'.")
+
+
+def cylinder(length_mm, d_mm, **kw):
+    return Section(length_mm, d_mm, d_mm, **kw)
+
+
+def cone_by_angle(d_aft_mm, d_fore_mm, full_angle_deg, **kw):
+    """Усечённый (или острый, d_fore = 0) конус с заданным ПОЛНЫМ углом раствора."""
+    L = abs(d_aft_mm - d_fore_mm) / 2 / m.tan(m.radians(full_angle_deg / 2))
+    return Section(L, d_aft_mm, d_fore_mm, **kw)
+
+
+# ---------------------------------------------------------------------------
+# Давление на элемент: ваша формула Cx_cone без члена трения
+# ---------------------------------------------------------------------------
+def cp_element(M, delta):
+    """Коэффициент давления на наклонный (угол δ к оси) элемент, отнесённый к его
+    площади в проекции на мидель. Совпадает с Cx_cone по давлению."""
+    s2 = m.sin(delta) ** 2
+    if M < 0.8:
+        return min(0.8 * s2 * (0.7 + 0.3 * (M / 0.8)), 1.0)
+    elif M < 1.2:
+        sub = 0.8 * s2
+        sup = 2.0 * s2 / m.sqrt(M ** 2 - 0.5)
+        t = (M - 0.8) / 0.4
+        peak = 1.0 + 2.0 * m.sin(m.pi * (M - 0.9) / 0.2) ** 2
+        return min(sub + (sup - sub) * t * peak, 2.5)
+    elif M < 5.0:
+        return min(2.0 * s2 / m.sqrt(M ** 2 - 1) * m.sin(delta), 1.5)
+    else:
+        return min(2.0 * s2 * (1.0 + 0.5 / (1.4 * M ** 2 * s2)), 2.0)
+
+
+def cf_skin(M):
+    cf = 0.074 / 1e6 ** 0.2
+    return cf if M <= 1.0 else cf * (1.0 + 0.144 * M * M) ** -0.65
+
+
+def cp_base(M):
+    return 0.12 + 0.13 * M * M if M < 1.0 else min(0.25 / M, 1.43 / (M * M))
+
+
+# ---------------------------------------------------------------------------
+# Геометрия
+# ---------------------------------------------------------------------------
+@dataclass
+class ProbeGeometry:
+    sections_aft_to_nose: list
+    total_mass: float
+    name: str = "зонд"
+    point_masses: list = field(default_factory=list)    # [(x от носка, м; масса, кг), ...]
+    base_drag: bool = True
+    n_slices: int = 400                                 # слоёв на участок для интегралов
+
+    def __post_init__(self):
+        secs = list(reversed(self.sections_aft_to_nose))   # нос -> корма
+        x = 0.0
+        self.segs = []                                    # (x0, x1, r0, r1, Section), x0 — носовой
+        for s in secs:
+            L = s.length_mm / 1000
+            self.segs.append((x, x + L, s.d_fore_mm / 2000, s.d_aft_mm / 2000, s))
+            x += L
+        self.length = x
+        self.r_max = max(max(r0, r1) for _, _, r0, r1, _ in self.segs)
+        self.d_ref = 2 * self.r_max
+        self.S_ref = m.pi * self.r_max ** 2
+        self._faces()
+        self._mass_properties()
+        self._normal_force()
+
+    # --- торцы и уступы -------------------------------------------------------
+    def _faces(self):
+        """Плоские торцы: (x, r_внутр, r_наруж, обращён_к_потоку)."""
+        f = []
+        x0, _, r0, _, _ = self.segs[0]
+        if r0 > 0:
+            f.append((x0, 0.0, r0, True))                  # плоский носок
+        for (_, xa, _, ra, _), (_, _, rb, _, _) in zip(self.segs, self.segs[1:]):
+            if rb > ra:
+                f.append((xa, ra, rb, True))               # передний уступ
+            elif rb < ra:
+                f.append((xa, rb, ra, False))              # задний уступ (донный)
+        xl, rl = self.segs[-1][1], self.segs[-1][3]
+        if rl > 0:
+            f.append((xl, 0.0, rl, False))                 # кормовой торец
+        self.faces = f
+
+    # --- масса и инерция -------------------------------------------------------
+    def _slices(self, seg):
+        x0, x1, r0, r1, _ = seg
+        n = self.n_slices
+        xe = np.linspace(x0, x1, n + 1)
+        xc = 0.5 * (xe[1:] + xe[:-1])
+        dx = (x1 - x0) / n
+        rc = r0 + (r1 - r0) * (xc - x0) / (x1 - x0)
+        return xc, rc, dx
+
+    def _mass_properties(self):
+        vols, areas = [], []
+        for seg in self.segs:
+            x0, x1, r0, r1, _ = seg
+            L = x1 - x0
+            vols.append(m.pi * L / 3 * (r0 * r0 + r0 * r1 + r1 * r1))
+            areas.append(m.pi * (r0 + r1) * m.hypot(L, r1 - r0))
+        self.volume = sum(vols)
+        self.wetted_area = sum(areas)
+        m_given = sum(s.mass for *_, s in self.segs if s.mass is not None)
+        m_points = sum(mp for _, mp in self.point_masses)
+        free = [i for i, (*_, s) in enumerate(self.segs) if s.mass is None]
+        for i in free:
+            if self.segs[i][4].fill == "shell":
+                raise ValueError(f"Оболочке {self.segs[i][4].name!r} нужна явная масса (mass=...).")
+        rest = self.total_mass - m_given - m_points
+        if rest < -1e-9 or (free and rest <= 0):
+            raise ValueError(f"Сумма заданных масс ({m_given + m_points:.2f} кг) не согласуется "
+                             f"с полной массой {self.total_mass} кг.")
+        v_free = sum(vols[i] for i in free)
+        self.seg_mass = [s.mass if s.mass is not None else rest * vols[i] / v_free
+                         for i, (*_, s) in enumerate(self.segs)]
+        # слои: масса, x, вклад в Ix, собственный поперечный момент слоя
+        dm_all, x_all, ix_all, it_all = [], [], [], []
+        for seg, ms in zip(self.segs, self.seg_mass):
+            xc, rc, dx = self._slices(seg)
+            s = seg[4]
+            if s.fill == "solid":
+                w = rc ** 2
+                ix_k, it_k = 0.5 * rc ** 2, rc ** 2 / 4 + dx ** 2 / 12
+            else:
+                w = rc.copy()
+                ix_k, it_k = rc ** 2, rc ** 2 / 2
+            dm = ms * w / w.sum() if w.sum() > 0 else np.full_like(xc, ms / xc.size)
+            dm_all.append(dm); x_all.append(xc); ix_all.append(dm * ix_k); it_all.append(dm * it_k)
+        for xp, mp in self.point_masses:
+            dm_all.append(np.array([mp])); x_all.append(np.array([xp]))
+            ix_all.append(np.zeros(1)); it_all.append(np.zeros(1))
+        dm = np.concatenate(dm_all); xs = np.concatenate(x_all)
+        self.x_cm = float((dm * xs).sum() / dm.sum())
+        self.Ix = float(np.concatenate(ix_all).sum())
+        self.It = float(np.concatenate(it_all).sum() + (dm * (xs - self.x_cm) ** 2).sum())
+
+    # --- нормальная сила, ЦД, демпфирование -----------------------------------
+    def _normal_force(self):
+        self.elements = []        # (имя, δ, ΔA, x_центра_прироста, C_Nα,i)
+        for seg in self.segs:
+            x0, x1, r0, r1, s = seg
+            if r1 > r0:           # расширяется к корме — обращён к потоку
+                delta = m.atan((r1 - r0) / (x1 - x0))
+                xc, rc, _ = self._slices(seg)
+                dA = m.pi * (r1 * r1 - r0 * r0)
+                wA = rc                                   # dA/dx ∝ r
+                xcp = float((wA * xc).sum() / wA.sum())
+                self.elements.append((s.name, delta, dA, xcp, 2 * m.cos(delta) ** 2 * dA / self.S_ref))
+        for x, ri, ro, fwd in self.faces:
+            if fwd:
+                self.elements.append(("уступ" if ri > 0 else "плоский носок", m.pi / 2,
+                                      m.pi * (ro * ro - ri * ri), x, 0.0))
+        self.cn_alpha = sum(e[4] for e in self.elements)
+        self.x_cp = sum(e[4] * e[3] for e in self.elements) / self.cn_alpha if self.cn_alpha else float("nan")
+        self.x_st = self.x_cp - self.x_cm
+        self.cmq = -2 * sum(e[4] * ((e[3] - self.x_cm) / self.d_ref) ** 2 for e in self.elements)
+        self.base_area = sum(m.pi * (ro * ro - ri * ri) for _, ri, ro, fwd in self.faces if not fwd)
+
+    # --- осевая сила -----------------------------------------------------------
+    def cx(self, M):
+        """C_A(M) на S_ref."""
+        c = sum(cp_element(M, d) * dA for _, d, dA, _, _ in self.elements) / self.S_ref
+        c += cf_skin(M) * self.wetted_area / self.S_ref
+        if self.base_drag:
+            c += cp_base(M) * self.base_area / self.S_ref
+        return c
+
+    def cx_parts(self, M):
+        p = {e[0] or "элемент": cp_element(M, e[1]) * e[2] / self.S_ref for e in self.elements}
+        p["трение"] = cf_skin(M) * self.wetted_area / self.S_ref
+        p["дно"] = cp_base(M) * self.base_area / self.S_ref if self.base_drag else 0.0
+        return p
+
+    @property
+    def nose_half_angle_deg(self):
+        x0, x1, r0, r1, _ = self.segs[0]
+        return m.degrees(m.atan((r1 - r0) / (x1 - x0)))
+
+    # --- в Body ---------------------------------------------------------------
+    def body_kwargs(self):
+        """Поля для descent_6dof.Body (y_cm, clp задаются отдельно)."""
+        return dict(mass=self.total_mass, d_ref=self.d_ref, Ix=self.Ix, It=self.It,
+                    x_st=self.x_st, cmq=self.cmq, cn_alpha=self.cn_alpha,
+                    cone_half_angle_deg=self.nose_half_angle_deg)
+
+    # --- вывод ---------------------------------------------------------------
+    def describe(self):
+        print(f"Геометрия «{self.name}»: L = {self.length * 1000:.1f} мм, d_ref = {self.d_ref * 1000:.1f} мм, "
+              f"S_ref = {self.S_ref:.5f} м², V = {self.volume * 1e3:.2f} л, S_бок = {self.wetted_area:.4f} м²")
+        print("  участки от носка:   x, мм          D, мм          масса, кг  заполнение")
+        for (x0, x1, r0, r1, s), ms in zip(self.segs, self.seg_mass):
+            print(f"    {s.name:14s} {x0 * 1000:6.1f}–{x1 * 1000:6.1f}   {r0 * 2000:6.1f} → {r1 * 2000:6.1f}"
+                  f"   {ms:8.2f}   {s.fill}")
+        for xp, mp in self.point_masses:
+            print(f"    точечная масса  x = {xp * 1000:6.1f} мм   {mp:8.2f} кг")
+        print(f"  x_цм = {self.x_cm * 1000:.1f} мм, x_цд = {self.x_cp * 1000:.1f} мм от носка, "
+              f"запас x_st = {self.x_st * 1000:.1f} мм ({self.x_st / self.d_ref:.2f} калибра)")
+        print(f"  Ix = {self.Ix:.4f}, It = {self.It:.4f} кг·м², C_Nα = {self.cn_alpha:.3f} 1/рад, "
+              f"C_mq = {self.cmq:.2f}")
+        for Mach in (0.3, 0.95, 2.0, 10.0):
+            parts = ", ".join(f"{k} {v:.4f}" for k, v in self.cx_parts(Mach).items())
+            print(f"  C_A(M = {Mach:g}) = {self.cx(Mach):.4f}  [{parts}]")
+
+    def plot(self, ax=None):
+        import matplotlib.pyplot as plt
+        if ax is None:
+            _, ax = plt.subplots(figsize=(10, 3.5))
+        xs = [self.segs[0][0]] + [x1 for _, x1, *_ in self.segs]
+        pts = [(self.segs[0][0], self.segs[0][2])]
+        for x0, x1, r0, r1, _ in self.segs:
+            pts += [(x0, r0), (x1, r1)]
+        px = np.array([p[0] for p in pts]) * 1000
+        pr = np.array([p[1] for p in pts]) * 1000
+        ax.plot(px, pr, "k"); ax.plot(px, -pr, "k")
+        for x in xs:
+            ax.axvline(x * 1000, color="0.85", lw=0.6)
+        ax.plot([self.x_cm * 1000], [0], "o", color="tab:blue", label=f"ЦМ {self.x_cm * 1000:.0f} мм")
+        ax.plot([self.x_cp * 1000], [0], "^", color="tab:red", label=f"ЦД {self.x_cp * 1000:.0f} мм")
+        ax.set_aspect("equal"); ax.set_xlabel("x от носка, мм"); ax.set_ylabel("r, мм")
+        ax.set_title(self.name); ax.legend(loc="upper left", fontsize=9)
+        return ax
+
+
+# ---------------------------------------------------------------------------
+# Готовые геометрии
+# ---------------------------------------------------------------------------
+def probe_1200(total_mass=120.0, skirt_mass=6.0, point_masses=(), base_drag=True):
+    """
+    Зонд длиной 1200 мм («Марс-96 / вариант 04», Probe_1200.png). От кормы к носку:
+      юбка-конус Ø309,7 → Ø170, 315 мм (полный угол 25°), тонкая металлическая оболочка;
+      цилиндр Ø170, 174,4 мм;
+      уступ Ø170 → Ø120;
+      цилиндр Ø120, 440 мм;
+      носовой конус Ø120 → острие, 270,6 мм (полный угол 25°).
+    Масса юбки — оценка (сталь ~3 мм по площади 0,24 м² ≈ 6 кг), остальная масса
+    распределена по объёму корпуса. Замените своими данными, когда будет весовая сводка.
+    """
+    return ProbeGeometry([
+        Section(315.0, 309.7, 170.0, name="юбка", fill="shell", mass=skirt_mass),
+        cylinder(174.4, 170.0, name="цилиндр Ø170"),
+        cylinder(440.0, 120.0, name="цилиндр Ø120"),
+        Section(270.6, 120.0, 0.0, name="носовой конус"),
+    ], total_mass=total_mass, name="Зонд 1200 мм (вариант 04)",
+        point_masses=list(point_masses), base_drag=base_drag)
+
+
+def single_cone(half_angle_deg, length_m, small_radius_m, total_mass=120.0, base_drag=True):
+    """Прежняя геометрия одним конусом, но с расчётом по профилю (для сравнения)."""
+    r1 = small_radius_m + length_m * m.tan(m.radians(half_angle_deg))
+    return ProbeGeometry([Section(length_m * 1000, 2000 * r1, 2000 * small_radius_m, name="конус")],
+                         total_mass=total_mass, name=f"Конус θ = {half_angle_deg}°", base_drag=base_drag)
+
+
+if __name__ == "__main__":
+    import sys
+    g = probe_1200()
+    g.describe()
+    import matplotlib
+    if "--no-show" in sys.argv:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    g.plot()
+    plt.tight_layout()
+    if "--no-show" in sys.argv:
+        plt.savefig("probe_geometry.png", dpi=130)
+    else:
+        plt.show()
