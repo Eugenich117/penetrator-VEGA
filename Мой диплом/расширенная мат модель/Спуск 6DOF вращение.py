@@ -37,7 +37,7 @@ SPIN_RPS = 2.0                 # об/с, начальная закрутка: �
 SPINS_RPS = [0.0, 1.25, 2.5]    # режим "mc": какие закрутки сравнивать
 SCAN_RPS = [0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
 
-WIND_ON = True
+WIND_ON = False # True # False
 ROTATION_ON = True              # вращение Венеры
 LATITUDE_DEG = 0.0
 LONGITUDE_DEG = 0.0

@@ -384,6 +384,9 @@ def _record(rec, t, s, p, body, cx_func, wind):
     return o
 
 
+PSI_MIN_VHOR = 0.5                       # м/с, ниже — азимут не выводится
+
+
 def simulate6(p: Params6, body: Body, cx_func, wind=None, tag=None, t_max=20_000.0):
     s = initial_state(p)
     t = 0.0
@@ -415,6 +418,10 @@ def simulate6(p: Params6, body: Body, cx_func, wind=None, tag=None, t_max=20_000
     land_rec = {k: [] for k in REC_KEYS}
     _record(land_rec, tl, sl, p, body, cx_func, wind)
     out = {k: np.asarray(v) for k, v in rec.items()}
+    # при почти вертикальном падении горизонтальная скорость ~1e-4 м/с и азимут ψ не определён
+    # (на графике — «шум» 0…360°); такие точки не показываем
+    v_hor = out["V"] * np.cos(out["TETTA"] * cToRad)
+    out["PSI"] = np.where(v_hor > PSI_MIN_VHOR, out["PSI"], np.nan)
     frame = dc.track_frame(p.lat0, p.lon0, p.azimuth)
     out["L"], out["Z"] = dc.downrange_crossrange(out["lat"], out["lon"], frame)
     Ll, Zl = dc.downrange_crossrange(land_rec["lat"][0], land_rec["lon"][0], frame)

@@ -335,12 +335,36 @@ def simulate(p: DescentParams, cx_func, wind=None, tag=None):
 # ---------------------------------------------------------------------------
 FONT = dict(fontsize=16, fontname="Times New Roman")
 
+# Масштаб бокового отклонения Z. Matplotlib растягивает каждую ось на весь кадр, поэтому
+# снос в 2 м на фоне дальности 200 км выглядит как сильный изгиб траектории.
+#   PLOT_Z_MIN_HALF_M — ось Z на 2D-графиках не уже ±этого значения, м (симметрично от нуля);
+#                       None — прежний автомасштаб.
+#   PLOT_3D_TRUE_SCALE — на 3D-графике оси L и Z в одном масштабе (км к км), высота — тоже;
+#                        False — прежний автомасштаб.
+PLOT_Z_MIN_HALF_M = 1000.0
+PLOT_3D_TRUE_SCALE = True
+
+
+def z_limits(z_values_m, scale=1.0):
+    """Симметричные пределы оси Z: (−a, a) в единицах графика (scale = 1 — м, 1e-3 — км),
+    или None, если PLOT_Z_MIN_HALF_M = None."""
+    if PLOT_Z_MIN_HALF_M is None:
+        return None
+    zmax = max((float(np.nanmax(np.abs(z))) for z in z_values_m if np.size(z)), default=0.0)
+    a = max(1.1 * zmax, PLOT_Z_MIN_HALF_M) * scale
+    return -a, a
+
 
 def plot_family(results, xkey, ykey, title, xlabel, ylabel, left=0.15, show=True, savepath=None):
     import matplotlib.pyplot as plt
     plt.figure()
     for i, r in enumerate(results):
         plt.plot(r[xkey], r[ykey], label=f"Вариант {i + 1}", lw=0.8)
+    for key, setlim in ((xkey, plt.xlim), (ykey, plt.ylim)):
+        if key == "Z":                                    # боковое отклонение, м
+            lim = z_limits([r["Z"] for r in results])
+            if lim:
+                setlim(*lim)
     plt.title(title, **FONT)
     plt.xlabel(xlabel, **FONT)
     plt.ylabel(ylabel, **FONT)
@@ -383,6 +407,19 @@ def plot_3d(results, show=True, savepath=None):
     ax = fig.add_subplot(projection="3d")
     for r in results:
         ax.plot(r["L"] / 1000, r["Z"] / 1000, r["H"] / 1000, lw=0.8)
+    if PLOT_3D_TRUE_SCALE:
+        # один масштаб по всем осям: ширина по Z равна размаху дальности, траектория
+        # показана без искажений (снос в метры не превращается в «изгиб»)
+        L = np.concatenate([r["L"] for r in results]) / 1000
+        H = np.concatenate([r["H"] for r in results]) / 1000
+        lo, hi = float(L.min()), float(L.max())
+        span = max(hi - lo, 1e-3)
+        lim = z_limits([r["Z"] for r in results], 1e-3)
+        a = max(span / 2, lim[1] if lim else 0.0)
+        ax.set_xlim(lo, hi)
+        ax.set_ylim(-a, a)
+        ax.set_zlim(0.0, float(H.max()))
+        ax.set_box_aspect((span, 2 * a, float(H.max())))
     ax.set_xlabel("Дальность L, км")
     ax.set_ylabel("Боковое Z, км")
     ax.set_zlabel("Высота H, км")
@@ -419,6 +456,9 @@ def plot_landing(results, show=True, savepath=None):
         ell = vec @ (3 * np.sqrt(np.maximum(w, 0))[:, None] * np.vstack([np.cos(ang), np.sin(ang)]))
         plt.plot(L.mean() + ell[0], Z.mean() + ell[1], "r", label="эллипс 3σ")
         plt.legend()
+    lim = z_limits([st["Z"]], 1e-3)
+    if lim:
+        plt.ylim(*lim)
     plt.title("Рассеивание точек падения", **FONT)
     plt.xlabel("Дальность L, км", **FONT)
     plt.ylabel("Боковой снос Z, км", **FONT)
