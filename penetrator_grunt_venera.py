@@ -1,12 +1,28 @@
 """
 =====================================================================
  МОДЕЛИРОВАНИЕ ВНЕДРЕНИЯ ЗОНДА-ПЕНЕТРАТОРА В ГРУНТ ВЕНЕРЫ
- Модель Понселе | шаг Qk = 0.5°, шаг V0 = 1 м/с
- Геометрия: усечённый носовой конус с плоским торцом и отверстием
- грунтозаборника + цилиндр + тормозная юбка (тот же угол Qk)
- Отделяемая передняя часть: после входа юбки в грунт передняя часть
- уходит вниз сама, задняя (с юбкой) тормозится отдельно.
- Параллелизм: pool.starmap — без Pipe, без ограничений на macOS
+ Модель локального взаимодействия (Понселе / расширение полости)
+ шаг Qk = 0.5°, шаг V0 = 1 м/с
+
+ Геометрия по чертежу «Зонд 1200 мм, наплыв 10°, кормовой обтекатель»:
+   0 ... 270 мм    острый носовой конус, r = 0 ... 60 мм (при Qk = 25°)
+   270 ... 570 мм  цилиндр Ø120
+   570 ... 710 мм  наплыв 10°, Ø120 -> Ø170
+   710 ... 885 мм  цилиндр Ø170
+   885 ... 1200 мм тормозная юбка 12.5°, Ø170 -> Ø310
+   1200 ... 1355 мм кормовой обтекатель (в грунт не врезается, в тени юбки)
+ Варьируется только угол носового конуса Qk; наплыв и юбка — по чертежу.
+ Стык частей — по началу наплыва (570 мм): передняя часть Ø120
+ уходит вниз сама, задняя (наплыв + юбка) тормозится отдельно.
+
+ Закон сопротивления (нормальное давление на элемент поверхности):
+   p_n = R + rho * V_n^2,   V_n = V * sin(alpha),   alpha — полуугол
+   осевая сила конуса  = S_проекции * p_n * (1 + mu * ctg(alpha))
+   плоский торец       = S * (R + rho * V^2)
+   боковая поверхность = S_бок * f_s * R  (трение скольжения по стенке)
+   R — сопротивление внедрению: для осадка из измерений пенетрометра
+   «Венеры-13», для базальта R = S * sigma_c (Форрестол).
+ Параллелизм: pool.starmap — без Pipe, работает на Windows и macOS
 =====================================================================
 """
 
@@ -20,44 +36,74 @@ import matplotlib
 import matplotlib.pyplot as plt
 
 # ─────────────────────────────────────────────────────────────────
-#  ПАРАМЕТРЫ ПЕНЕТРАТОРА
+#  ПАРАМЕТРЫ ПЕНЕТРАТОРА (по чертежу, размеры в метрах)
 # ─────────────────────────────────────────────────────────────────
-MASS    = 120.0          # полная масса зонда, кг
-M_FORE  = 60.0           # масса отделяемой передней части, кг  (ДОПУЩЕНИЕ: пропорц. длине)
-M_AFT   = MASS - M_FORE  # масса задней части с юбкой, кг
+MASS    = 140.0          # полная масса зонда, кг                (ДОПУЩЕНИЕ: на чертеже не указана)
+M_FORE  = 60.0           # масса отделяемой передней части, кг   (ДОПУЩЕНИЕ)
+M_AFT   = MASS - M_FORE  # масса задней части, кг
 
-L_TOT   = 1.60           # полная длина корпуса, м
-L_FORE  = 0.70           # длина отделяемой передней части (вместе с носовым конусом), м
-D_BODY  = 0.2            # диаметр трубы корпуса, м
-D_TIP   = 0.06           # диаметр плоского торца усечённого носа, м   (ДОПУЩЕНИЕ)
-D_HOLE  = 0.03           # диаметр отверстия грунтозаборника в торце, м (ДОПУЩЕНИЕ)
-HOLE_OPEN = True         # True — грунт входит в отверстие без сопротивления,
-                         # False — отверстие забито пробкой (торец сплошной)
-D_SKIRT = 0.3            # макс. наружный диаметр тормозной юбки, м  (ДОПУЩЕНИЕ: ≈2.5 D_BODY, по фото)
+R_FORE   = 0.060         # радиус передней части (Ø120)
+R_AFT    = 0.085         # радиус задней части за наплывом (Ø170)
+R_SKIRT  = 0.155         # радиус среза юбки (Ø310)
 
-QK_DESIGN = 25.0         # проектный угол раствора (полуугол 12.5°) — отмечается на графиках
+Z_NOSE_DRAW = 0.270      # длина носового конуса на чертеже (Qk = 25°)
+Z_JOINT  = 0.570         # стык частей = начало наплыва
+Z_FLARE1 = 0.710         # конец наплыва
+Z_SKIRT0 = 0.885         # начало юбки
+L_TOT    = 1.200         # срез юбки (длина корпуса без обтекателя)
+H_DOME   = 0.15485       # высота кормового обтекателя (только для рисунка)
+X_CM     = 0.621         # центр масс по чертежу (для рисунка)
+X_CP     = 0.863         # центр давления по чертежу (для рисунка)
 
-R_BODY  = D_BODY / 2.0
-R_TIP   = D_TIP / 2.0
-R_HOLE  = D_HOLE / 2.0
-R_SKIRT = D_SKIRT / 2.0
-S_M     = m.pi * R_BODY ** 2
+L_FORE  = Z_JOINT        # длина передней части
+
+QK_DESIGN = 2.0 * m.degrees(m.atan(R_FORE / Z_NOSE_DRAW))  # = 25.06°, полный угол носа
 
 G_VENUS = 8.87
 G0      = 9.81   # стандартное g для нормировки перегрузки, м/с²
 
 # ─────────────────────────────────────────────────────────────────
-#  СВОЙСТВА БАЗОВЫХ ГРУНТОВ
+#  СВОЙСТВА БАЗОВЫХ ГРУНТОВ (по данным посадок «Венера» и «Вега»)
+#  R    — сопротивление внедрению (статическое давление на нос), Па
+#  rho_s — плотность грунта, кг/м³
+#  mu   — коэффициент трения на конических поверхностях (ДОПУЩЕНИЕ)
+#  f_s  — отношение трения по боковой поверхности к R
+#         (для грунта по аналогии с CPT ≈ 1–3 %, для скалы ≈ 0)
+#
+#  ОСАДОК, место посадки «Венеры-13» (Kemurdzhian et al., 1983;
+#  Basilevsky et al., 2004):
+#    несущая способность по пенетрометру 2.6–10 кгс/см² = 0.26–1.0 МПа,
+#    по перегрузке при посадке 4–5 кгс/см² = 0.4–0.5 МПа,
+#    плотность 1.4–1.5 г/см³, пористость 50–60 % (слабый туф / пепел).
+#    Несущая способность пенетрометра — это и есть R для конуса,
+#    принята верхняя граница 1.0 МПа (консервативно для глубины).
+#    Обзор Space Sci. Rev. (2023) даёт для того же грунта 1.3–5 МПа —
+#    для проверки по верхней оценке задайте R_SEDIMENT = 5e6.
+#
+#  БАЗАЛЬТ (коренная порода), «Венера-14», «Вега-2», «Венера-10»:
+#    прочность на сжатие 31–126 МПа (Венера-14), ≈ 58 МПа (Вега-2) —
+#    вдвое ниже земных базальтов (выветрелая, пористая порода);
+#    плотность 2.6 г/см³ (Вега-2), 2.8 г/см³ (Венера-10).
+#    Принято fc = 60 МПа, rho = 2600 кг/м³;
+#    R = S * fc, S = 82 * fc^(-0.544) — эмпирика Форрестола.
 # ─────────────────────────────────────────────────────────────────
-SEDIMENT = {'sigma_c': 3e6,  'rho_s': 1500.0, 'label': 'Осадок'}
-BASALT   = {'sigma_c': 80e6, 'rho_s': 2800.0, 'label': 'Базальт'}
+def forrestal_S(sigma_c):
+    return 82.0 * (sigma_c / 1e6) ** (-0.544)
+
+R_SEDIMENT = 1.0e6       # сопротивление осадка, Па  (диапазон 0.26–1.0 МПа, верхняя оценка 5 МПа)
+FC_BASALT  = 60.0e6      # прочность базальта на сжатие, Па (диапазон 31–126 МПа)
+
+SEDIMENT = {'R': R_SEDIMENT, 'rho_s': 1500.0,
+            'mu': 0.10, 'f_s': 0.02, 'label': 'Осадок'}
+BASALT   = {'R': forrestal_S(FC_BASALT) * FC_BASALT, 'rho_s': 2600.0,
+            'mu': 0.10, 'f_s': 0.0,  'label': 'Базальт'}
 
 # ─────────────────────────────────────────────────────────────────
 #  ОДНОРОДНЫЕ ГРУНТЫ
 # ─────────────────────────────────────────────────────────────────
 PURE_SOILS = {
-    'Осадочный грунт (Венера-13,  σ_c = 3 МПа)': SEDIMENT,
-    'Базальт (Венера-14,  σ_c = 80 МПа)':         BASALT,
+    f'Осадок (Венера-13,  R = {R_SEDIMENT/1e6:g} МПа)':          SEDIMENT,
+    f'Базальт (Венера-14 / Вега-2,  σ_c = {FC_BASALT/1e6:g} МПа)': BASALT,
 }
 
 # ─────────────────────────────────────────────────────────────────
@@ -149,56 +195,66 @@ DX_KEYS_GRUNT = ['V', 'x']
 
 
 # ─────────────────────────────────────────────────────────────────
-#  КОЭФФИЦИЕНТЫ ПОНСЕЛЕ  (без изменений)
+#  ПАРАМЕТРЫ СЛОЯ ДЛЯ ЗАКОНА СОПРОТИВЛЕНИЯ
+#  Исправлено: прочностной член не умножается на sin²(alpha).
+#  Для конуса без трения осевая проекция нормального давления
+#  по всей поверхности равна S_проекции * p_n, поэтому от угла
+#  зависит только динамический член (через V_n = V sin(alpha)).
 # ─────────────────────────────────────────────────────────────────
-def poncelet_coeffs(Qk_deg, sigma_c, rho_s):
-    alpha = (Qk_deg / 2.0) * cToRad
-    sin2  = m.sin(alpha) ** 2
-    cos2  = m.cos(alpha) ** 2
-    A     = sigma_c * sin2
-    B     = rho_s * sin2 * (1.0 + cos2) / 2.0
-    return A, B
+def layer_params(soil):
+    """(R, rho, mu, f_s) для одного слоя."""
+    return (soil['R'], soil['rho_s'], soil['mu'], soil['f_s'])
 
 
 # ─────────────────────────────────────────────────────────────────
 #  ГЕОМЕТРИЯ ЗОНДА
-#  Координата z отсчитывается от переднего торца назад вдоль оси.
-#  Передняя часть: плоский торец (кольцо вокруг отверстия грунтозаборника)
-#                  + усечённый конус до диаметра трубы.
-#  Задняя часть:   труба + тормозная юбка того же угла в хвосте.
-#  Если при остром угле конус не помещается в свою часть корпуса,
-#  он усекается сильнее (торец шире, юбка меньше по диаметру).
-#  Участок = (z0, r_in, r_out, tg_alpha, Qk_участка); tg_alpha = inf — плоский торец.
+#  Координата z отсчитывается от вершины носа назад вдоль оси.
+#  Участок = (вид, z0, z1, r0, r1, tg_alpha)
+#     FLAT — плоское кольцо r0..r1 в сечении z0
+#     CONE — конус от (z0, r0) до (z1, r1), tg_alpha = (r1 - r0)/(z1 - z0)
+#     CYL  — цилиндр радиуса r0 от z0 до z1 (только трение)
+#  При остром угле носовой конус может не поместиться до стыка —
+#  тогда он усекается плоским торцом.
 # ─────────────────────────────────────────────────────────────────
+FLAT, CONE, CYL = 0, 1, 2
+
+
 def geometry(Qk_deg):
     t = m.tan((Qk_deg / 2.0) * cToRad)
-    L_nose = min((R_BODY - R_TIP) / t, L_FORE)
-    r_tip  = R_BODY - L_nose * t
-    r_hole = R_HOLE if HOLE_OPEN else 0.0
-    L_aft  = L_TOT - L_FORE
-    L_sk   = min((R_SKIRT - R_BODY) / t, L_aft)
-    r_sk   = R_BODY + L_sk * t
+    L_nose = R_FORE / t
     fore = []
-    if r_tip > r_hole:
-        fore.append((0.0, r_hole, r_tip, m.inf, 180.0))       # плоский торец
-    fore.append((0.0, r_tip, R_BODY, t, Qk_deg))               # усечённый конус
-    aft = [(L_TOT - L_sk, R_BODY, r_sk, t, Qk_deg)]            # юбка
+    if L_nose > Z_JOINT:                       # не помещается — усечение
+        L_nose = Z_JOINT
+        r_tip = R_FORE - L_nose * t
+        fore.append((FLAT, 0.0, 0.0, 0.0, r_tip, m.inf))
+    else:
+        r_tip = 0.0
+    fore.append((CONE, 0.0, L_nose, r_tip, R_FORE, t))
+    if L_nose < Z_JOINT:
+        fore.append((CYL, L_nose, Z_JOINT, R_FORE, R_FORE, 0.0))
+
+    t_fl = (R_AFT - R_FORE) / (Z_FLARE1 - Z_JOINT)
+    t_sk = (R_SKIRT - R_AFT) / (L_TOT - Z_SKIRT0)
+    aft = [(CONE, Z_JOINT,  Z_FLARE1, R_FORE, R_AFT,   t_fl),   # наплыв
+           (CYL,  Z_FLARE1, Z_SKIRT0, R_AFT,  R_AFT,   0.0),    # цилиндр Ø170
+           (CONE, Z_SKIRT0, L_TOT,    R_AFT,  R_SKIRT, t_sk)]   # юбка
     return {'fore': fore, 'aft': aft, 'L_nose': L_nose, 'r_tip': r_tip,
-            'L_skirt': L_sk, 'r_skirt': r_sk}
+            'alpha_flare': m.degrees(m.atan(t_fl)),
+            'alpha_skirt': m.degrees(m.atan(t_sk))}
 
 
 # ─────────────────────────────────────────────────────────────────
 #  СИЛА СОПРОТИВЛЕНИЯ
-#  x — глубина переднего торца (для задней части — «виртуальный» торец).
-#  Учитывается только погружённая часть участка; каждое кольцо
-#  тормозится грунтом того слоя, в котором оно находится.
-#  Труба сопротивления не даёт (трение не учитывается),
-#  задняя часть после отделения идёт по каналу диаметра D_BODY.
+#  x — глубина вершины носа (для задней части — «виртуальная» вершина).
+#  Учитывается только погружённая часть участка; каждый элемент
+#  тормозится грунтом того слоя, в котором он находится.
+#  Задняя часть после отделения идёт по каналу Ø120, пробитому
+#  передней частью: наплыв расширяет его до Ø170, юбка — до Ø310.
 # ─────────────────────────────────────────────────────────────────
 def make_soil(layers_spec):
-    """layers_spec: tuple of (sigma_c, rho_s, thick). Для однородного thick = inf.
+    """layers_spec: tuple of (R, rho, mu, f_s, thick). Для однородного thick = inf.
     Возвращает функцию «номер слоя по глубине» и список границ слоёв."""
-    thicks = [t for _, _, t in layers_spec]
+    thicks = [L[4] for L in layers_spec]
     total  = sum(thicks)
     n      = len(thicks)
     bounds = []
@@ -223,57 +279,60 @@ def make_soil(layers_spec):
     return layer_at, bounds
 
 
-def prep_segments(segs, layers_spec):
-    """Добавляет к каждому участку коэффициенты Понселе для каждого слоя."""
-    return [(z0, r_in, r_out, t,
-             [poncelet_coeffs(q, s, r) for s, r, _ in layers_spec])
-            for z0, r_in, r_out, t, q in segs]
-
-
-def seg_force(x, V, seg, layer_at, bounds):
-    z0, r_in, r_out, t, coeffs = seg
+def seg_force(x, V, seg, layers, layer_at, bounds):
+    kind, z0, z1, r0, r1, t = seg
     if x <= z0:
         return 0.0
-    if t == m.inf:                                # плоский торец
-        A, B = coeffs[layer_at(x - z0)]
-        return m.pi * (r_out * r_out - r_in * r_in) * (A + B * V * V)
-    z_end = min(z0 + (r_out - r_in) / t, x)      # погружено до z = x (поверхность)
+    V2 = V * V
+    if kind == FLAT:                              # плоский торец
+        R, rho, mu, fs = layers[layer_at(x - z0)]
+        return m.pi * (r1 * r1 - r0 * r0) * (R + rho * V2)
+    z_end = min(z1, x)                            # погружено до z = x (поверхность)
     d_lo = x - z_end                              # верх погружённой части
     d_hi = x - z0                                 # низ (передний край участка)
+    if d_hi <= d_lo:
+        return 0.0
     i0 = bisect.bisect_right(bounds, d_lo)
     i1 = bisect.bisect_left(bounds, d_hi)
     cuts = [d_lo] + bounds[i0:i1] + [d_hi]
-    V2 = V * V
-    F  = 0.0
-    for da, db in zip(cuts[:-1], cuts[1:]):
-        A, B = coeffs[layer_at(0.5 * (da + db))]
-        r_a = r_in + (x - db - z0) * t            # глубже → ближе к переднему краю
-        r_b = r_in + (x - da - z0) * t
-        F  += m.pi * (r_b * r_b - r_a * r_a) * (A + B * V2)
+    F = 0.0
+    if kind == CONE:
+        s2   = t * t / (1.0 + t * t)              # sin²(alpha)
+        cotg = 1.0 / t
+        for da, db in zip(cuts[:-1], cuts[1:]):
+            R, rho, mu, fs = layers[layer_at(0.5 * (da + db))]
+            r_a = r0 + (x - db - z0) * t          # глубже -> ближе к переднему краю
+            r_b = r0 + (x - da - z0) * t
+            F  += m.pi * (r_b * r_b - r_a * r_a) * (R + rho * V2 * s2) * (1.0 + mu * cotg)
+    else:                                         # CYL — трение по боковой поверхности
+        for da, db in zip(cuts[:-1], cuts[1:]):
+            R, rho, mu, fs = layers[layer_at(0.5 * (da + db))]
+            F  += 2.0 * m.pi * r0 * (db - da) * fs * R
     return F
 
 
 # ─────────────────────────────────────────────────────────────────
 #  ВОРКЕР
-#  Фаза 1 (joined): зонд целиком, сила = нос + юбка, масса MASS.
-#  Отделение: когда задняя часть сама по себе тормозилась бы сильнее
-#  передней (F_skirt/M_AFT > F_nose/M_FORE) — связь не держит растяжение.
+#  Фаза 1 (joined): зонд целиком, сила = передняя + задняя, масса MASS.
+#  Отделение: сила в стыке N = (M_FORE*F_s - M_AFT*F_n)/MASS > 0,
+#  т.е. F_s/M_AFT > F_n/M_FORE — связь не держит растяжение.
 #  Фаза 2: две независимые части. Если задняя догоняет переднюю —
 #  неупругое соединение (сохранение импульса) и снова фаза 1.
 #  Возвращает (V0, Qk, x_fore, x_aft_front, max_g_fore, max_g_aft, x_sep, hist)
 # ─────────────────────────────────────────────────────────────────
 def worker(V0, Qk_deg, layers_spec, want_hist):
     nan = float('nan')
-    geo  = geometry(Qk_deg)
-    fore = prep_segments(geo['fore'], layers_spec)
-    aft  = prep_segments(geo['aft'],  layers_spec)
+    geo    = geometry(Qk_deg)
+    fore   = geo['fore']
+    aft    = geo['aft']
+    layers = [L[:4] for L in layers_spec]
     layer_at, bounds = make_soil(layers_spec)
 
     def F_n(x, V):
-        return sum(seg_force(x, V, s, layer_at, bounds) for s in fore)
+        return sum(seg_force(x, V, s, layers, layer_at, bounds) for s in fore)
 
     def F_s(x, V):
-        return sum(seg_force(x, V, s, layer_at, bounds) for s in aft)
+        return sum(seg_force(x, V, s, layers, layer_at, bounds) for s in aft)
 
     def dx_eq(s):
         return s['V'], 'x'
@@ -304,7 +363,7 @@ def worker(V0, Qk_deg, layers_spec, want_hist):
         if joined:
             Fn = F_n(xf, Vf)
             Fs = F_s(xf, Vf)
-            if Fs / M_AFT > Fn / M_FORE:                    # отделение
+            if Fs * M_FORE > Fn * M_AFT:                    # отделение (N > 0)
                 joined = False
                 if m.isnan(x_sep):
                     x_sep = xf
@@ -314,6 +373,7 @@ def worker(V0, Qk_deg, layers_spec, want_hist):
                 max_ga = max(max_ga, g)
                 V_new, x_new = runge_kutta_4(EQ_J, {'V': Vf, 'x': xf}, DT, DX_KEYS_GRUNT)
                 if V_new <= 0.0:
+                    Vf = Va = 0.0
                     break
                 Vf = Va = V_new
                 xf = xa = x_new
@@ -380,7 +440,7 @@ def build_grid(raw_results):
 
 def run_grid(layers, n_cpu):
     """layers: list of (soil_dict, thickness); для однородного — [(soil, inf)]."""
-    spec = tuple((s['sigma_c'], s['rho_s'], t) for s, t in layers)
+    spec = tuple(layer_params(s) + (t,) for s, t in layers)
     traj_set = set(TRAJ_CASES)
     args = [(V0, Qk, spec, (V0, Qk) in traj_set)
             for V0 in V0_VALUES for Qk in QK_VALUES]
@@ -403,7 +463,15 @@ plt.rcParams['axes.labelsize'] = FS
 
 def _cmap(name):
     cm = plt.get_cmap(name).copy()
-    cm.set_bad('lightgrey')          # серым — геометрически невозможные углы
+    cm.set_bad('lightgrey')          # серым — нет данных
+    return cm
+
+
+def _cmap_g():
+    """hot_r без белого начала: малые перегрузки не сливаются с фоном."""
+    from matplotlib.colors import ListedColormap
+    cm = ListedColormap(plt.get_cmap('hot_r')(np.linspace(0.12, 1.0, 256)))
+    cm.set_bad('lightgrey')
     return cm
 
 
@@ -422,7 +490,40 @@ def _vmin_curve(grid):
 def _design_mark(ax, color='white'):
     """Вертикальная линия проектного угла Qk."""
     ax.axvline(x=QK_DESIGN, color=color, linestyle='-.', linewidth=1.5,
-               label=f'Проект: Qk = {QK_DESIGN:g}°')
+               label=f'Проект: Qk = {QK_DESIGN:.1f}°')
+
+
+def plot_geometry(Qk_deg=QK_DESIGN):
+    """Профиль зонда для проверки совпадения с чертежом."""
+    geo = geometry(Qk_deg)
+    zs, rs = [], []
+    for kind, z0, z1, r0, r1, t in geo['fore'] + geo['aft']:
+        if kind == FLAT:
+            zs += [z0, z0]; rs += [r0, r1]
+        else:
+            zs += [z0, z1]; rs += [r0, r1]
+    zs = np.array(zs) * 1000.0
+    rs = np.array(rs) * 1000.0
+    ph = np.linspace(-m.pi / 2, m.pi / 2, 61)
+    zd = L_TOT * 1000.0 + H_DOME * 1000.0 * np.cos(ph)
+    rd = R_SKIRT * 1000.0 * np.sin(ph)
+    fig, ax = plt.subplots(figsize=(12, 4))
+    fig.canvas.manager.set_window_title('0 — Геометрия зонда')
+    ax.plot(zs, rs, 'k-', linewidth=1.5)
+    ax.plot(zs, -rs, 'k-', linewidth=1.5)
+    ax.plot(zd, rd, 'k--', linewidth=1.0)
+    ax.axvline(Z_JOINT * 1000.0, color='red', linestyle=':', linewidth=1.5,
+               label=f'Стык частей {Z_JOINT*1000:.0f} мм')
+    ax.plot(X_CM * 1000.0, 0, 'o', color='tab:blue', label=f'ЦМ {X_CM*1000:.0f} мм')
+    ax.plot(X_CP * 1000.0, 0, '^', color='tab:red', label=f'ЦД {X_CP*1000:.0f} мм')
+    ax.set_aspect('equal')
+    ax.set_xlabel('x от носка, мм')
+    ax.set_ylabel('r, мм')
+    ax.set_title(f'Зонд {L_TOT*1000:.0f} мм: нос Qk = {Qk_deg:.1f}°, '
+                 f'наплыв {geo["alpha_flare"]:.1f}°, юбка {geo["alpha_skirt"]:.1f}°')
+    ax.legend(fontsize=10, loc='upper left')
+    ax.grid(True, alpha=0.4)
+    plt.tight_layout()
 
 
 def plot_soil(soil_name, res, trajectories, layers=None):
@@ -472,12 +573,17 @@ def plot_soil(soil_name, res, trajectories, layers=None):
     # ── 3. Максимальная перегрузка передней части ────────────────
     for key, ttl, num in (('g_fore', 'передней части (приборы)', '3'),
                           ('g_aft',  'задней части (юбка)',      '3б')):
+        from matplotlib.colors import LogNorm
         g = res[key]
         fig, ax = plt.subplots(figsize=(11, 6))
         fig.canvas.manager.set_window_title(f'[{tag}] {num} — Макс. перегрузка {ttl}')
+        # логарифмическая шкала: в одном грунте перегрузка меняется
+        # от сотен до десятков тысяч g (осадок -> удар о базальт)
+        gpos = g[np.isfinite(g) & (g > 0)]
+        norm = LogNorm(vmin=max(gpos.min(), 1.0), vmax=gpos.max()) if gpos.size else None
         pcm3 = ax.pcolormesh(Qka, V0a, np.ma.masked_invalid(g),
-                             cmap=_cmap('hot_r'), shading='auto')
-        fig.colorbar(pcm3, ax=ax, label='Максимальная перегрузка, g')
+                             cmap=_cmap_g(), norm=norm, shading='auto')
+        fig.colorbar(pcm3, ax=ax, label='Максимальная перегрузка, g (лог. шкала)')
         ax.set_xlabel('Угол раствора конуса, °')
         ax.set_ylabel('Скорость внедрения, м/с')
         ax.set_title(f'Макс. перегрузка {ttl} (пик: {np.nanmax(g):.0f} g)\n{soil_name}')
@@ -488,18 +594,22 @@ def plot_soil(soil_name, res, trajectories, layers=None):
     # ── 3в. Глубина остановки задней части ───────────────────────
     fig, ax = plt.subplots(figsize=(11, 6))
     fig.canvas.manager.set_window_title(f'[{tag}] 3в — Задняя часть')
-    pcm4 = ax.pcolormesh(Qka, V0a, np.ma.masked_invalid(res['x_aft']),
-                         cmap=_cmap('viridis'), shading='auto')
+    # отрицательное значение = стык частей остался выше поверхности грунта
+    xa_map = np.ma.masked_where(~np.isfinite(res['x_aft']) | (res['x_aft'] < 0), res['x_aft'])
+    pcm4 = ax.pcolormesh(Qka, V0a, xa_map, cmap=_cmap('viridis'), shading='auto')
+    if xa_map.count() == 0:
+        ax.text(50, 92, 'Стык частей не вошел в грунт\nни в одном варианте',
+                ha='center', va='center', fontsize=14)
     fig.colorbar(pcm4, ax=ax, label='Глубина переднего торца задней части, м')
     ax.set_xlabel('Угол раствора конуса, °')
     ax.set_ylabel('Скорость внедрения, м/с')
-    ax.set_title(f'Где остановилась задняя часть с юбкой\n{soil_name}')
+    ax.set_title(f'Где остановилась задняя часть с юбкой (серым — стык выше поверхности)\n{soil_name}')
     ax.grid(alpha=0.2, color='white')
     _design_mark(ax)
     plt.tight_layout()
 
     # ── 4. Глубина(V0) при фиксированных углах ───────────────────
-    sel_qk  = [10, 20, QK_DESIGN, 30, 45, 60, 90]
+    sel_qk  = [10, 20, 25, 30, 45, 60, 90]
     colors7 = plt.cm.tab10(np.linspace(0, 0.6, len(sel_qk)))
     fig, ax = plt.subplots(figsize=(11, 6))
     fig.canvas.manager.set_window_title(f'[{tag}] 4 — Глубина vs V0')
@@ -568,7 +678,7 @@ def plot_soil(soil_name, res, trajectories, layers=None):
     ax.axvline(x=X_REQUIRED, color='red', linestyle='--',
                linewidth=1.8, label=f'x_треб = {X_REQUIRED} м')
     ax.set_xlim(left=-L_FORE)
-    ax.set_xlabel('Глубина (вершина носа / передний торец задней части), м')
+    ax.set_xlabel('Глубина (вершина носа / стык задней части), м')
     ax.set_ylabel('Скорость, м/с')
     ax.set_title(f'Изменение скорости частей зонда в грунте\n{soil_name}')
     ax.legend(fontsize=9, ncol=2)
@@ -580,16 +690,21 @@ def plot_soil(soil_name, res, trajectories, layers=None):
     valid_mask = ~np.isnan(V_min_np)
     fig, ax = plt.subplots(figsize=(11, 6))
     fig.canvas.manager.set_window_title(f'[{tag}] 7 — V_min(Qk)')
+    v_lo, v_hi = V0_VALUES[0], V0_VALUES[-1]
     ax.plot(Qka, V_min_np, '-', color='navy', linewidth=2,
             label=f'V_min для x ≥ {X_REQUIRED} м')
-    ax.fill_between(Qka, np.where(valid_mask, V_min_np, 136), 136,
-                    alpha=0.15, color='red',   label='Внедрение невозможно')
-    ax.fill_between(Qka, 50,
-                    np.where(valid_mask & (V_min_np > 50), V_min_np, 50),
-                    alpha=0.15, color='green', label='Внедрение обеспечено')
+    # ниже V_min (или во всем диапазоне, если глубина не достигается) — недостаточно
+    lower = np.where(valid_mask, V_min_np, v_hi)
+    ax.fill_between(Qka, v_lo, lower, where=lower > v_lo, step='mid',
+                    alpha=0.25, color='red',   label='Глубина недостаточна')
+    ax.fill_between(Qka, np.where(valid_mask, V_min_np, v_hi), v_hi, where=valid_mask, step='mid',
+                    alpha=0.25, color='green', label='Глубина обеспечена')
+    if not valid_mask.any():
+        ax.text(50, 0.5 * (v_lo + v_hi), f'x ≥ {X_REQUIRED} м не достигается\nв диапазоне {v_lo}–{v_hi} м/с',
+                ha='center', va='center', fontsize=14)
     _design_mark(ax, color='black')
-    ax.set_xlim(10, 90)
-    ax.set_ylim(45, 140)
+    ax.set_xlim(QK_VALUES[0], QK_VALUES[-1])
+    ax.set_ylim(v_lo - 5, v_hi + 5)
     ax.set_xlabel('Угол раствора конуса, °')
     ax.set_ylabel('Минимальная скорость внедрения, м/с')
     ax.set_title(f'Минимальная скорость для x ≥ {X_REQUIRED} м\n{soil_name}')
@@ -633,8 +748,15 @@ def plot_mixed_comparison(mixed_results):
     fig2, ax2 = plt.subplots(figsize=(13, 7))
     fig2.canvas.manager.set_window_title('Сравнение слоистых — V_min(Qk)')
     colors_mix = plt.cm.Set2(np.linspace(0, 1, n))
+    any_curve = False
     for col, (sname, r) in zip(colors_mix, mixed_results.items()):
-        ax2.plot(Qka, _vmin_curve(r['x_fore']), '-', linewidth=2, color=col, label=sname)
+        vm = _vmin_curve(r['x_fore'])
+        any_curve |= bool(np.isfinite(vm).any())
+        lbl = sname if np.isfinite(vm).any() else f'{sname} (x ≥ {X_REQUIRED} м не достигается)'
+        ax2.plot(Qka, vm, '-', linewidth=2, color=col, label=lbl)
+    if not any_curve:
+        ax2.text(50, 95, f'Ни для одной слоистой структуры x ≥ {X_REQUIRED} м\nв диапазоне {V0_VALUES[0]}–{V0_VALUES[-1]} м/с не достигается',
+                 ha='center', va='center', fontsize=14)
     _design_mark(ax2, color='black')
     ax2.axhline(y=50,  color='black', linestyle=':',  linewidth=1, label='V$_{0,min}$ = 50 м/с')
     ax2.axhline(y=135, color='black', linestyle='--', linewidth=1, label='V$_{0,max}$ = 135 м/с')
@@ -660,15 +782,18 @@ if __name__ == '__main__':
     print(f'Размер сетки         : {n_V0} x {n_Qk} = {n_V0 * n_Qk} вариантов')
     print(f'V0  = {V0_VALUES[0]}..{V0_VALUES[-1]} м/с  (шаг {V0_STEP} м/с)')
     print(f'Qk  = {QK_VALUES[0]}..{QK_VALUES[-1]} °    (шаг {QK_STEP} °)')
-    print(f'Корпус: L = {L_TOT} м, передняя часть {L_FORE} м / {M_FORE} кг, '
-          f'задняя {L_TOT - L_FORE:.2f} м / {M_AFT} кг')
-    print(f'D трубы = {D_BODY} м, D торца = {D_TIP} м, D отверстия = {D_HOLE} м '
-          f'({"открыто" if HOLE_OPEN else "забито"}), D юбки ≤ {D_SKIRT} м')
     gd = geometry(QK_DESIGN)
-    print(f'Проект Qk = {QK_DESIGN}°: нос {gd["L_nose"]:.3f} м, торец Ø{2*gd["r_tip"]:.3f} м, '
-          f'юбка {gd["L_skirt"]:.3f} м, Ø{2*gd["r_skirt"]:.3f} м')
+    print(f'Корпус: L = {L_TOT} м (+ обтекатель {H_DOME} м), стык {Z_JOINT} м')
+    print(f'Передняя часть: Ø{2*R_FORE:.3f} м, {M_FORE} кг; '
+          f'задняя: Ø{2*R_AFT:.3f} м, юбка Ø{2*R_SKIRT:.3f} м, {M_AFT} кг')
+    print(f'Проект Qk = {QK_DESIGN:.2f}°: нос {gd["L_nose"]:.3f} м, '
+          f'наплыв {gd["alpha_flare"]:.2f}°, юбка {gd["alpha_skirt"]:.2f}°')
+    for s in (SEDIMENT, BASALT):
+        print(f'{s["label"]}: R = {s["R"]/1e6:.1f} МПа, rho = {s["rho_s"]:g} кг/м³, '
+              f'mu = {s["mu"]}, f_s = {s["f_s"]}')
     print(f'Требуемая глубина    : {X_REQUIRED} м\n')
 
+    plot_geometry()
     total_start = time.time()
 
     for soil_name, props in PURE_SOILS.items():
