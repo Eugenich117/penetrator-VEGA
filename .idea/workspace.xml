@@ -4,9 +4,10 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="c22db136-7e71-446a-95e4-096dfbe7f6ce" name="Changes" comment="добавили наплыв вместо уступа в точке соединения двух частей зонда">
+    <list default="true" id="c22db136-7e71-446a-95e4-096dfbe7f6ce" name="Changes" comment="добавлен комовой обтекатель">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/probe_geometry.py" beforeDir="false" afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/probe_geometry.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/descent_6dof.py" beforeDir="false" afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/descent_6dof.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/descent_core.py" beforeDir="false" afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/descent_core.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/Спуск 6DOF вращение.py" beforeDir="false" afterPath="$PROJECT_DIR$/Мой диплом/расширенная мат модель/Спуск 6DOF вращение.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -752,7 +753,7 @@
       <workItem from="1796636845247" duration="5000" />
       <workItem from="1796902258490" duration="274000" />
       <workItem from="1796905603609" duration="5244000" />
-      <workItem from="1796915426944" duration="5462000" />
+      <workItem from="1796915426944" duration="10349000" />
     </task>
     <task id="LOCAL-00001" summary="подготовленный проект с верными уравнениями и системой интегрирования">
       <option name="closed" value="true" />
@@ -1090,7 +1091,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796930344561</updated>
     </task>
-    <option name="localTasksCounter" value="43" />
+    <task id="LOCAL-00043" summary="добавлен комовой обтекатель">
+      <option name="closed" value="true" />
+      <created>1796931085358</created>
+      <option name="number" value="00043" />
+      <option name="presentableId" value="LOCAL-00043" />
+      <option name="project" value="LOCAL" />
+      <updated>1796931085358</updated>
+    </task>
+    <option name="localTasksCounter" value="44" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -1108,7 +1117,6 @@
     </option>
   </component>
   <component name="VcsManagerConfiguration">
-    <MESSAGE value="исправлены графики и добавлен файл с расчетом радиолинии, также внесен бинарный релиз оптимизатора квадратичной формы и одного файла для расчета подъемной силы аэростата в зависимости от времени суток на венере" />
     <MESSAGE value="добавлен еще один трехмерный график" />
     <MESSAGE value="все старые файлы с экспериментами, ничего не менял, добавлена первая версия &quot;Количество времени на восстановление АТ.py&quot;" />
     <MESSAGE value="добавлены самолеты в файле про самолеты и исправлена расширенная мат модель, создан файл по проектированию корпуса пенетратора" />
@@ -1133,7 +1141,8 @@
     <MESSAGE value="создал гит игнор" />
     <MESSAGE value="поменял графики, чтоб была наглядность" />
     <MESSAGE value="добавили наплыв вместо уступа в точке соединения двух частей зонда" />
-    <option name="LAST_COMMIT_MESSAGE" value="добавили наплыв вместо уступа в точке соединения двух частей зонда" />
+    <MESSAGE value="добавлен комовой обтекатель" />
+    <option name="LAST_COMMIT_MESSAGE" value="добавлен комовой обтекатель" />
   </component>
   <component name="XDebuggerManager">
     <breakpoint-manager>
@@ -1175,7 +1184,7 @@
     <SUITE FILE_PATH="coverage/penetrator_VEGA$compare_before_after.coverage" NAME="compare_before_after Coverage Results" MODIFIED="1793721415539" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$penetrator_grunt_venera.coverage" NAME="penetrator_grunt_venera Coverage Results" MODIFIED="1794807961278" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$descent_core.coverage" NAME="descent_core Coverage Results" MODIFIED="1796913294539" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом/расширенная мат модель" />
-    <SUITE FILE_PATH="coverage/penetrator_VEGA$_6DOF_.coverage" NAME="Спуск 6DOF вращение Coverage Results" MODIFIED="1796930455114" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом/расширенная мат модель" />
+    <SUITE FILE_PATH="coverage/penetrator_VEGA$_6DOF_.coverage" NAME="Спуск 6DOF вращение Coverage Results" MODIFIED="1796971389321" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/Мой диплом/расширенная мат модель" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$Shaposhnikov_401.coverage" NAME="Shaposhnikov 401С Coverage Results" MODIFIED="1762958609649" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$/../../../УИРС/заказы УИРС/сем 7" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$test_run2.coverage" NAME="test_run2 Coverage Results" MODIFIED="1788940947118" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$USER_HOME$/Downloads" />
     <SUITE FILE_PATH="coverage/penetrator_VEGA$calculator.coverage" NAME="calculator Coverage Results" MODIFIED="1757450942826" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="true" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />

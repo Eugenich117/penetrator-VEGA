@@ -181,6 +181,7 @@ class Params6:
     lon0: float = 0.0
     h0: float = 125_000.0
     entry_frame: str = "inertial"       # V0, θ0, ψ0 — "inertial" или "relative" (к поверхности)
+    h_ground: float = 0.0               # м, высота поверхности в районе падения (остановка при H = h_ground)
     omega_planet: float = OMEGA_VENUS
     spin0: float = 1.25 * 2 * m.pi      # рад/с, начальная закрутка (Марс-96: 1,25 об/с)
     alpha0: float = 0.0                 # рад, начальный угол между осью и скоростью
@@ -408,11 +409,11 @@ def simulate6(p: Params6, body: Body, cx_func, wind=None, tag=None, t_max=20_000
         t += dt
         n_steps += 1
         r = m.sqrt(s[0] ** 2 + s[1] ** 2 + s[2] ** 2)
-        if r < Rb or t > t_max:
+        if r < Rb + p.h_ground or t > t_max:
             break
     # точка падения: линейная интерполяция внутри последнего шага
     r_prev = m.sqrt(s_prev[0] ** 2 + s_prev[1] ** 2 + s_prev[2] ** 2)
-    f = (r_prev - Rb) / (r_prev - r)
+    f = (r_prev - Rb - p.h_ground) / (r_prev - r)
     sl = tuple(a + f * (b - a) for a, b in zip(s_prev, s))
     tl = t_prev + f * (t - t_prev)
     land_rec = {k: [] for k in REC_KEYS}

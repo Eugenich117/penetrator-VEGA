@@ -262,6 +262,8 @@ class DescentParams:
     save_every: int = 10    # сохранять каждый N-й шаг (экономит память в пуле процессов)
     omega_planet: float = OMEGA_VENUS   # 0.0 — невращающаяся планета (как в прежней версии)
     entry_frame: str = "inertial"       # "inertial" или "relative", см. шапку файла
+    h_ground: float = 0.0               # м, высота поверхности в районе падения над средним радиусом
+                                        #  (расчёт останавливается при H = h_ground; гора Максвелла ≈ 11 км)
 
 
 def simulate(p: DescentParams, cx_func, wind=None, tag=None):
@@ -283,7 +285,8 @@ def simulate(p: DescentParams, cx_func, wind=None, tag=None):
             "Wu", "Wv", "Ww", "Wx", "Wz")
     rec = {k: [] for k in keys}
 
-    while s[5] >= Rb:
+    r_stop = Rb + p.h_ground
+    while s[5] >= r_stop:
         VE, VN, VU, phi, lam, r = s
         h = r - Rb
         u, v, w = wind_enu(wind, h)
@@ -310,7 +313,7 @@ def simulate(p: DescentParams, cx_func, wind=None, tag=None):
         step += 1
 
     # точка падения: линейная интерполяция на h = 0 внутри последнего шага
-    f = (s_prev[5] - Rb) / (s_prev[5] - s[5])
+    f = (s_prev[5] - r_stop) / (s_prev[5] - s[5])
     sl = tuple(a + f * (b - a) for a, b in zip(s_prev, s))
     frame = track_frame(p.lat0, p.lon0, p.azimuth)
     Lland, Zland = downrange_crossrange(sl[3], sl[4], frame)
